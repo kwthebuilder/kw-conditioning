@@ -183,6 +183,9 @@ export function prescribe(state: State, config: ProgrammeConfig, date: IsoDate, 
         ladderPlaced = true;
         slotId = ladder.slot;
         tf = {};
+      } else {
+        // v1.13 (A.47): on the item's B weeks an alternate slot stands in, with its own load record.
+        slotId = alternateOn(it, week)?.slot ?? slotId;
       }
       // A.25: a block's round range sets the sets on every item without its own.
       if (b.rounds !== undefined && tf.sets === undefined) {

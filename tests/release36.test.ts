@@ -8,9 +8,15 @@
  */
 import { describe, expect, it } from 'vitest';
 import v111 from '../spec/programme_config_v1_11.json';
-import { INITIAL_STATE, PROGRAMME_CONFIG as cfg, TEST_VECTORS as V } from '../src/config/load';
+import v112 from '../spec/programme_config_v1_12.json';
+import vectors112 from '../spec/engine_test_vectors_v1_12.json';
+import { INITIAL_STATE } from '../src/config/load';
 import type { LogSequenceVector, State, StatePatch } from '../src/config/types';
-import { parseProgrammeConfig } from '../src/config/validate';
+import { parseProgrammeConfig, parseTestVectors } from '../src/config/validate';
+
+// Pinned to config v1.12 and vectors v1.12, the release it checks (v1.13 carries B weeks into Blocks 3 and 4; see release37.test.ts).
+const cfg = parseProgrammeConfig(v112 as unknown);
+const V = parseTestVectors(vectors112 as unknown);
 import { prescribe, update } from '../src/engine';
 import type { AnyLog, LiftPrescription, Session, SessionSlotItem } from '../src/engine';
 
