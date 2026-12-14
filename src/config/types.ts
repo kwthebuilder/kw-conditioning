@@ -263,6 +263,8 @@ export interface AlternateWeeks {
   variant?: string;
   /** Replaces the item's note. */
   note?: string;
+  /** v1.13 (A.47): on the B weeks the item is this slot instead, with its own load record. Not on main lifts. */
+  slot?: SlotId;
 }
 
 /** A string item is a named warm-up block; an object item is a slot. */

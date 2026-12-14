@@ -1528,8 +1528,10 @@ function sessionCheckCard(app: App, ctx: Ctx, forDate: IsoDate): HTMLElement {
  */
 function sessionNote(ctx: Ctx, s: Session): HTMLElement | null {
   const text = ctx.config.text ?? {};
-  const t = text[`session_note_day${s.day}`] ?? text.session_note;
-  const short = s.mesocycle === 'TAPER' ? undefined : text[`short_day${s.day}`];
+  // v1.13 (ui §36): a block may carry its own lines, keyed by its mesocycle id (session_note_day2_M2); otherwise the shared line.
+  const own = (key: string): string | undefined => text[`${key}_${s.mesocycle}`] ?? text[key];
+  const t = own(`session_note_day${s.day}`) ?? text.session_note;
+  const short = s.mesocycle === 'TAPER' ? undefined : own(`short_day${s.day}`);
   if (!t && !short) return null;
   return h('div', { class: 'session-note' }, t ? h('p', { class: 'sub' }, t) : null, short ? h('p', { class: 'sub short-day' }, short) : null);
 }

@@ -496,7 +496,10 @@ function alternateWeeks(v: unknown, path: string): AlternateWeeks {
   if (variant !== undefined) out.variant = variant;
   const note = optional(o, 'note', path, str);
   if (note !== undefined) out.note = note;
-  for (const k of Object.keys(o)) if (!['weeks', 'reps', 'load_factor', 'variant', 'note'].includes(k)) fail(`${path}.${k}`, 'unknown alternate field');
+  // v1.13 (A.47): the B-week slot.
+  const slot = optional(o, 'slot', path, str);
+  if (slot !== undefined) out.slot = slot;
+  for (const k of Object.keys(o)) if (!['weeks', 'reps', 'load_factor', 'variant', 'note', 'slot'].includes(k)) fail(`${path}.${k}`, 'unknown alternate field');
   return out;
 }
 
@@ -720,6 +723,16 @@ export function parseProgrammeConfig(input: unknown, path = 'config'): Programme
           b.items.forEach((it, ii) => {
             if (typeof it !== 'string' && !(it.slot in cfg.slots)) {
               fail(`${path}.${where}.${tid}.${day}.blocks[${bi}].items[${ii}].slot`, `unknown slot "${it.slot}"`);
+            }
+            // v1.13 (A.47): a B-week slot must exist, must not be a main lift, and must not change the slot's class.
+            const alt = typeof it !== 'string' ? it.alternate?.slot : undefined;
+            if (typeof it !== 'string' && alt !== undefined) {
+              const at = `${path}.${where}.${tid}.${day}.blocks[${bi}].items[${ii}].alternate.slot`;
+              const to = cfg.slots[alt];
+              const from = cfg.slots[it.slot];
+              if (!to) fail(at, `unknown slot "${alt}"`);
+              else if (from && (from.cls === 'A' || to.cls === 'A')) fail(at, 'a main lift cannot change slot on its B weeks');
+              else if (from && from.cls !== to.cls) fail(at, `class ${to.cls} differs from the item's class ${from.cls}`);
             }
           });
         });

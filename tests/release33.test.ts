@@ -26,7 +26,8 @@ describe('§29 the strength push press in Blocks 3 and 4', () => {
   it('still there in week 23, after the Romanian deadlift has gone', () => {
     const order = items(day('2027-02-15', 1)).map((i) => i.slot);
     expect(order).not.toContain('db_rdl');
-    expect(order.slice(-2)).toEqual(['db_pp_strength', 'pull_up']);
+    // config v1.13 (rationale v3.10): the Spanish squat holds now close Day 1, after the upper pair.
+    expect(order.slice(-3)).toEqual(['db_pp_strength', 'pull_up', 'spanish_squat_iso']);
   });
   it('not in the taper', () => {
     expect(items(day('2027-03-04', 1)).map((i) => i.slot)).not.toContain('db_pp_strength');
