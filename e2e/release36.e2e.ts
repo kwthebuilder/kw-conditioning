@@ -4,7 +4,7 @@
  * Synthetic data only: the initial state.
  */
 import { expect, test } from '@playwright/test';
-import { item, open, openBlock, stored } from './helpers';
+import { item, open, openItem, stored } from './helpers';
 
 const TUE_1_DEC = '2026-12-01T18:00:00+08:00'; // week 12, a B week
 const THU_3_DEC = '2026-12-03T18:00:00+08:00'; // week 12, a B week
@@ -13,13 +13,13 @@ const TUE_8_DEC = '2026-12-08T18:00:00+08:00'; // week 13, an A week
 test('§35 B-week Day 1: front squat triples with the triples line, pull-up with a neutral grip', async ({ page }) => {
   await open(page, TUE_1_DEC);
   await page.getByRole('button', { name: 'Day 1', exact: true }).click();
-  await openBlock(page, 'Front squat');
+  await openItem(page, 'Front squat');
   const fs = item(page, 'Front squat');
   await expect(fs).toContainText('× 3');
   await expect(fs).toContainText('B week: triples instead of doubles');
   await expect(fs).toContainText('B week, triples: earlier sets stop with 2 to 3 left; the last stops with 1 to 2 left, no rep-out this week.');
   await expect(fs).not.toContainText('Earlier doubles');
-  await openBlock(page, 'Weighted pull-up');
+  await openItem(page, 'Weighted pull-up');
   const pu = item(page, 'Weighted pull-up');
   await expect(pu).toContainText('neutral grip');
   await expect(pu).toContainText('B week: neutral grip, palms facing each other.');
@@ -28,13 +28,13 @@ test('§35 B-week Day 1: front squat triples with the triples line, pull-up with
 test('§35 B-week Day 2: the row points to the split-stance cable row, which the swap list offers; the carry to the front-rack carry', async ({ page }) => {
   await open(page, THU_3_DEC);
   await page.getByRole('button', { name: 'Day 2', exact: true }).click();
-  await openBlock(page, 'Deadlift');
+  await openItem(page, 'Deadlift');
   await expect(item(page, 'Deadlift')).toContainText('B week: triples instead of doubles');
-  await openBlock(page, 'Chest-supported row');
+  await openItem(page, 'Chest-supported row');
   const row = item(page, 'Chest-supported row');
   await expect(row).toContainText('B week: split-stance one-arm cable row instead');
   await expect(item(page, 'One-arm overhead carry')).toContainText('B week: front-rack carry instead');
-  await row.getByRole('button', { name: 'Swapped to…' }).click();
+  await row.getByRole('button', { name: 'Swap', exact: true }).click();
   await row.getByRole('radio', { name: 'Split-stance one-arm cable row' }).click();
   await row.getByRole('button', { name: 'Log swap' }).click();
   await expect(page.locator('.toast')).toContainText('Chest-supported row swapped');
@@ -45,10 +45,10 @@ test('§35 B-week Day 2: the row points to the split-stance cable row, which the
 test('§35 A week: doubles and the usual words, no B-week notes', async ({ page }) => {
   await open(page, TUE_8_DEC);
   await page.getByRole('button', { name: 'Day 1', exact: true }).click();
-  await openBlock(page, 'Front squat');
+  await openItem(page, 'Front squat');
   const fs = item(page, 'Front squat');
   await expect(fs).toContainText('× 2');
   await expect(fs).not.toContainText('B week');
-  await openBlock(page, 'Weighted pull-up');
+  await openItem(page, 'Weighted pull-up');
   await expect(item(page, 'Weighted pull-up')).not.toContainText('B week');
 });

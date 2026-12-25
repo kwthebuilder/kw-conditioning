@@ -4,6 +4,7 @@
  * fixed clock. Synthetic numbers only.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { item, openItem } from './helpers';
 
 async function open(page: Page, at: string): Promise<void> {
   await page.clock.install({ time: new Date(at) });
@@ -12,39 +13,31 @@ async function open(page: Page, at: string): Promise<void> {
     Object.defineProperty(navigator, 'vibrate', { value: () => { (window as unknown as { __buzz: number }).__buzz += 1; return true; }, configurable: true });
   });
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Acro S&C' })).toBeVisible();
-}
-
-function item(page: Page, name: string) {
-  return page.locator('.item', { has: page.getByRole('heading', { name, exact: true }) }).first();
-}
-
-async function openBlock(page: Page, name: string): Promise<void> {
-  const card = page.locator('.next-card', { hasText: name });
-  if (await card.count()) await card.first().click();
+  await expect(page.locator('.today-date')).toBeVisible();
 }
 
 async function stored(page: Page): Promise<{ log: { kind: string; date: string; log: Record<string, unknown> }[]; lifts: Record<string, { tm: number }> }> {
   return page.evaluate(() => JSON.parse(localStorage.getItem('acro-base-sc/state') ?? '{}'));
 }
 
-test('one block open at a time; logging moves on', async ({ page }) => {
+test('one exercise open at a time; logging moves on', async ({ page }) => {
   await open(page, '2026-09-21T18:00:00+08:00');
-  // Day 1 opens on the jump test; the blocks wait as "Up next".
-  await expect(page.locator('.card.focus')).toHaveCount(0);
-  await expect(page.locator('.next-card').first()).toContainText('Up next');
+  // Day 1 opens on the jump test; every other exercise waits as one line.
+  await expect(page.locator('.item.is-open')).toHaveCount(1);
+  await expect(page.locator('.item.is-open')).toContainText('Jump test');
+  await expect(page.locator('.item.closed.todo')).toHaveCount(9);
   const cmj = item(page, 'Jump test');
   await cmj.getByLabel('Jump height, average of 3', { exact: true }).fill('48');
   await cmj.getByRole('button', { name: 'Log', exact: true }).click();
-  // The first block with work in it opens next.
-  await expect(page.locator('.card.focus')).toHaveCount(1);
-  await expect(page.locator('.card.focus')).toContainText('Drop jump');
-  await expect(page.locator('.card.focus')).not.toContainText('ladder');
+  // The next exercise opens.
+  await expect(page.locator('.item.is-open')).toHaveCount(1);
+  await expect(page.locator('.item.is-open')).toContainText('Drop jump');
+  await expect(page.locator('.item.is-open')).not.toContainText('ladder');
 });
 
 test('unticked earlier sets ask; the live preview shows the change first', async ({ page }) => {
   await open(page, '2026-09-21T18:00:00+08:00');
-  await openBlock(page, 'Front squat');
+  await openItem(page, 'Front squat');
   const fs = item(page, 'Front squat');
   await fs.getByRole('button', { name: /^Set 1/ }).click();
   // The rest timer starts on a tick.
@@ -52,7 +45,7 @@ test('unticked earlier sets ask; the live preview shows the change first', async
   for (let i = 0; i < 6; i++) await fs.getByRole('button', { name: 'Reps, last set: more' }).click(); // 3 to 8
   await fs.getByRole('radio', { name: '2' }).click();
   // ui_spec v1.8 §33: the estimated max (TM ÷ 0.90) is the number shown.
-  await expect(fs.locator('.preview')).toContainText('If you log this: Estimated max 102.2 → 103.3 kg (+1.1).');
+  await expect(fs.locator('.preview')).toContainText('If you log this: estimated max up 1.1 kg to 103.3 kg.');
   await fs.getByRole('button', { name: 'Log', exact: true }).click();
   await expect(fs.getByText("Set 2 isn't ticked.")).toBeVisible();
   await fs.getByRole('button', { name: 'One fell short' }).click();
@@ -66,10 +59,10 @@ test('unticked earlier sets ask; the live preview shows the change first', async
 
 test('rest target set by the athlete buzzes once when reached', async ({ page }) => {
   await open(page, '2026-09-21T18:00:00+08:00');
-  await openBlock(page, 'Front squat');
+  await openItem(page, 'Front squat');
   await item(page, 'Front squat').getByRole('button', { name: /^Set 1/ }).click();
   await page.locator('.restbar').getByRole('button', { name: /Rest target/ }).click();
-  await expect(page.locator('.restbar')).toContainText('Target 1:30');
+  await expect(page.locator('.restbar')).toContainText('Buzz at 1:30');
   await page.clock.runFor(92_000);
   await expect(page.locator('.restbar')).toHaveClass(/due/);
   expect(await page.evaluate(() => (window as unknown as { __buzz: number }).__buzz)).toBe(1);
@@ -83,11 +76,11 @@ test('finish lists what is not logged; skipping the rest finishes with a summary
   await page.getByRole('button', { name: 'Finish session' }).click();
   const sheet = page.getByRole('dialog', { name: 'Finish' });
   await expect(sheet).toContainText('Romanian deadlift');
-  await expect(sheet).toContainText('items not recorded');
-  await sheet.getByRole('button', { name: 'Skip the rest' }).click();
+  await expect(sheet).toContainText('not logged yet');
+  await sheet.getByRole('button', { name: 'Skip the rest and finish' }).click();
   await expect(sheet).toContainText('Session finished');
-  await expect(sheet).toContainText('Jump test readings 0 → 1');
-  await expect(sheet).toContainText("What's next");
+  await expect(sheet).toContainText('No weights changed today.');
+  await expect(sheet).toContainText('Next time');
   await expect(sheet.getByRole('button', { name: 'Save a copy' })).toBeVisible();
   const s = await stored(page);
   expect(s.log.filter((e) => e.kind === 'skip').length).toBeGreaterThan(5);
@@ -99,13 +92,13 @@ test('Block 2 doubles: plain sets, 3 heavy doubles (config v1.10); no contrast r
   await page.getByRole('button', { name: 'Day 2', exact: true }).click();
   await expect(page.locator('.grid-row')).toHaveCount(0);
   await expect(page.getByText(/Contrast/)).toHaveCount(0);
-  await openBlock(page, 'Deadlift');
+  await openItem(page, 'Deadlift');
   const dl = item(page, 'Deadlift');
   // The boundary test single sits on the lift.
-  await expect(dl.locator('.callout').first()).toContainText('Test single suggested');
+  await expect(dl.locator('.callout').first()).toContainText('Test single first');
   await dl.getByRole('button', { name: 'Skip single' }).click();
-  // Skipping the single starts the session; the explosive block opens first, so open the lift again.
-  await openBlock(page, 'Deadlift');
+  // Skipping the single starts the session and stays on the lift.
+  await expect(item(page, 'Deadlift').getByRole('button', { name: 'Log', exact: true })).toBeVisible();
   await expect(item(page, 'Deadlift').getByRole('button', { name: /^Set 3/ })).toHaveCount(0);
   for (const n of [1, 2]) await item(page, 'Deadlift').getByRole('button', { name: new RegExp(`^Set ${n}`) }).click();
   await item(page, 'Deadlift').getByRole('radio', { name: '3' }).click();

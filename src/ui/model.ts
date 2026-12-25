@@ -54,12 +54,20 @@ export const BLOCK_LABEL: Record<MesocycleId, string> = {
 };
 
 export const SKIP_LABEL: Record<SkipReason, string> = {
-  time: 'Time',
-  tissue: 'Tissue',
-  equipment: 'Equipment',
-  fatigue: 'Fatigue',
-  other: 'Other',
+  time: 'Out of time',
+  tissue: 'Sore or in pain',
+  equipment: 'No equipment',
+  fatigue: 'Too tired',
+  other: 'Another reason',
 };
+
+/** ui §41 (v1.12): the one phrase for a log that changes no weight. */
+export const NO_CHANGE = "Your weights don't change.";
+
+/** "Skipped: out of time", or "Skipped". */
+function skipText(reason: SkipReason | undefined): string {
+  return reason ? `Skipped: ${SKIP_LABEL[reason].toLowerCase()}` : 'Skipped';
+}
 
 /** On-screen names where the config's slot name is shorthand. Logs and exports keep the config name. */
 export const DISPLAY_NAMES: Record<string, string> = {
@@ -291,16 +299,16 @@ export function lastLogged(history: History, slot: string, before: IsoDate, posi
 export function didText(log: AnyLog, config: ProgrammeConfig): string {
   switch (log.kind) {
     case 'barbell':
-      return `${log.single ? `Single ${kg(log.single.load)} kg, then ` : ''}${kg(log.last_set.load)} kg · last set ${log.last_set.reps}, ${leftText(log.last_set.rir)}${log.missed ? ' · an earlier set fell short' : ''}`;
+      return `${log.single ? `Single ${kg(log.single.load)} kg, then ` : ''}${kg(log.last_set.load)} kg × ${log.last_set.reps} on the last set, ${leftText(log.last_set.rir)}${log.missed ? '. An earlier set fell short' : ''}`;
     case 'rdl':
     case 'slot':
-      return `${loadText(log.slot, log.load)} · last set ${log.last_set.reps}, ${leftText(log.last_set.rir)}${log.last_set.tempo_break ? ', tempo broke' : ''}`;
+      return `${loadText(log.slot, log.load)} × ${log.last_set.reps} on the last set, ${leftText(log.last_set.rir)}${log.last_set.tempo_break ? '. The lowering sped up' : ''}`;
     case 'fixed':
-      return log.done ? `Done${log.value !== undefined ? ` · ${log.value}` : ''}` : 'Not done';
+      return log.done ? `Done${log.value === undefined ? '' : log.slot === 'depth_jump' ? `, reactive strength ${log.value}` : ` · ${log.value}`}` : 'Not done';
     case 'explosive':
-      return `${kg(log.load)} kg · ${log.sets_done} sets${log.cut ? ' · a set cut short' : ''}`;
+      return `${kg(log.load)} kg, ${log.sets_done} ${log.sets_done === 1 ? 'set' : 'sets'}${log.cut ? ', one cut short' : ''}`;
     case 'skip':
-      return `Skipped${log.reason ? ` · ${SKIP_LABEL[log.reason]}` : ''}`;
+      return skipText(log.reason);
     case 'cmj':
       return `${kg(log.value)} cm`;
     case 'single':
@@ -314,7 +322,7 @@ export function didText(log: AnyLog, config: ProgrammeConfig): string {
     case 'session_start':
       return `Day ${log.day} started`;
     case 'session_end':
-      return `Day ${log.day} finished${log.minutes !== undefined ? ` · ${log.minutes} min from the first log` : ''}`;
+      return `Day ${log.day} finished${log.minutes !== undefined ? `, ${log.minutes} min after the first log` : ''}`;
     case 'session_length':
       return `Session length ${log.minutes} min`;
     case 'tissue_check': {
@@ -325,17 +333,17 @@ export function didText(log: AnyLog, config: ProgrammeConfig): string {
       return `${parts.join(' · ') || 'No scores'}${log.for_date ? ` (after ${prettyDate(log.for_date)})` : ''}`;
     }
     case 'swap': {
-      const parts = [`Swapped to ${log.to}`];
+      const parts = [`Did ${log.to} instead`];
       if (log.load !== undefined) parts.push(loadText(log.slot, log.load));
       if (log.sets_done !== undefined) parts.push(`${log.sets_done} sets`);
-      if (log.last_set) parts.push(`last set ${log.last_set.reps}, ${leftText(log.last_set.rir)}`);
-      return parts.join(' · ');
+      if (log.last_set) parts.push(`${log.last_set.reps} on the last set`, leftText(log.last_set.rir));
+      return parts.join(', ');
     }
     case 'phase_test': {
       const parts: string[] = [];
-      if (log.rsi !== undefined) parts.push(`Reactive strength index ${log.rsi.toFixed(2)}`);
-      if (log.trap_bar_cm !== undefined) parts.push(`trap-bar jump ${kg(log.trap_bar_cm)} cm`);
-      return parts.join(' · ') || 'Done';
+      if (log.rsi !== undefined) parts.push(`Reactive strength ${log.rsi.toFixed(2)}`);
+      if (log.trap_bar_cm !== undefined) parts.push(`${parts.length ? 'trap' : 'Trap'}-bar jump ${kg(log.trap_bar_cm)} cm`);
+      return parts.join(', ') || 'Done';
     }
   }
   return displayName((log as { kind: string }).kind, config);
@@ -357,7 +365,7 @@ export function plannedText(item: PlanItem): string {
   if (sets && item.reps !== undefined) parts.push(`${sets} × ${item.reps}${side}`);
   else if (sets && item.rep_range) parts.push(`${sets} × ${item.rep_range[0]}–${item.rep_range[1]}`);
   else if (sets && item.secs !== undefined) parts.push(`${sets} × ${item.secs} s${side}`);
-  else if (sets) parts.push(`${sets} sets${side}`);
+  else if (sets) parts.push(`${sets} ${sets === '1' ? 'set' : 'sets'}${side}`);
   else if (item.reps !== undefined) parts.push(`${item.reps} reps${side}`);
   else if (item.secs !== undefined) parts.push(`${item.secs} s${side}`);
   if (item.contacts !== undefined) parts.push(`${item.contacts} jumps`);
@@ -387,36 +395,37 @@ export function outcomeLine(step: ReplayStep, config: ProgrammeConfig): string {
       const b = o as BarbellOutcome;
       let line: string;
       const delta = b.tm_after - b.tm_before;
+      const now = em(b.tm_after);
       switch (b.rule) {
         case 'position1':
-          line = `Light week: estimated max unchanged at ${em(b.tm_after)} kg.`;
+          line = `Light week, so your estimated max stays at ${now} kg.`;
           if (log.last_set.reps > log.prescribed.reps + 2) line += ` ${LIGHT_WEEK_EXTRA}`;
           break;
         case 'failure':
-          line = `${log.mode === 'heavy_doubles' ? 'No reps left, or a double short' : 'Short of the prescription'}: estimated max ${em(b.tm_before)} → ${em(b.tm_after)} kg (−2.5%).`;
+          line = `${log.mode === 'heavy_doubles' ? 'No reps left, or a double short' : 'Short of the plan'}: estimated max down ${em(-delta)} kg to ${now} kg (−2.5%).`;
           break;
         case 'single':
-          line = `${log.mode === 'heavy_doubles' ? 'Doubles after a test single change nothing' : 'Straight sets after a test single'}. Estimated max ${em(b.tm_after)} kg.`;
+          line = `Estimated max stays at ${now} kg: the test single set it, so these sets don't change it.`;
           break;
         case 'hold':
-          line = `Estimated max held at ${em(b.tm_after)} kg in this block.`;
+          line = `Estimated max stays at ${now} kg. It doesn't move in this block.`;
           break;
         default:
-          line = Math.abs(delta) < 0.05 ? `Estimated max holds at ${em(b.tm_after)} kg.` : `Estimated max ${em(b.tm_before)} → ${em(b.tm_after)} kg (${delta > 0 ? '+' : '−'}${em(Math.abs(delta))}).`;
+          line = Math.abs(delta) < 0.05 ? `Estimated max stays at ${now} kg.` : `Estimated max ${delta > 0 ? 'up' : 'down'} ${em(Math.abs(delta))} kg to ${now} kg.`;
       }
-      if (b.single_scheduled && b.rule !== 'position1') line += ' A test single is suggested next time.';
+      if (b.single_scheduled && b.rule !== 'position1') line += " You'll be offered a test single next time.";
       return line;
     }
     case 'single': {
       const tm = numberFrom(step, 'tm_after');
-      return tm !== undefined ? `Estimated max reset to ${em(tm)} kg. Today's sets are worked out from it.` : step.explanation.summary;
+      return tm !== undefined ? `Estimated max set to ${em(tm)} kg. The day's sets are worked out from it.` : step.explanation.summary;
     }
     case 'rdl': {
       const r = o as RdlOutcome;
-      if (r.withheld) return `Next time ${kg(r.load_after)} kg (no increases after week 22).`;
-      if (r.delta_kg > 0) return `Next time ${kg(r.load_after)} kg (+${kg(r.delta_kg)}).`;
-      if (r.delta_kg < 0) return `Next time ${kg(r.load_after)} kg (−${kg(-r.delta_kg)}).`;
-      return `Next time ${kg(r.load_after)} kg (hold).`;
+      if (r.withheld) return `Stay at ${kg(r.load_after)} kg. Nothing goes up after week 22.`;
+      if (r.delta_kg > 0) return `Up ${kg(r.delta_kg)} kg to ${kg(r.load_after)} kg next time.`;
+      if (r.delta_kg < 0) return `Down ${kg(-r.delta_kg)} kg to ${kg(r.load_after)} kg next time.`;
+      return `Stay at ${kg(r.load_after)} kg next time.`;
     }
     case 'slot': {
       const s = o as SlotOutcome;
@@ -425,61 +434,69 @@ export function outcomeLine(step: ReplayStep, config: ProgrammeConfig): string {
       const inc = s.increment.kind === 'kg' ? s.increment.kg : null;
       const unit = s.increment.kind === 'kg' && s.increment.per_hand ? ' per hand' : '';
       const load = s.load_after;
-      if (s.withheld) return `Step earned, but no increases after week 22. Holding ${load !== null ? kg(load) : '–'} kg.`;
-      if (s.direction === 'up') return s.delta_kg !== undefined && load !== null ? `Up to ${kg(load)} kg${unit} next time.` : `Go up ${s.increment.kind === 'text' ? s.increment.text : 'one step'} next time.`;
-      if (s.direction === 'down') return s.delta_kg !== undefined && load !== null ? `Down to ${kg(load)} kg${unit} next time.` : `Go down ${s.increment.kind === 'text' ? s.increment.text : 'one step'} next time.`;
-      const towards = inc !== null && load !== null ? `${kg(load + inc)} kg` : 'the next step';
-      const head = s.direction === 'set' && load !== null ? `Load set at ${kg(load)} kg${unit}.` : `Holding ${load !== null ? kg(load) : '–'} kg${unit}`;
-      if (s.streak_up > 0) return `${head}${s.direction === 'set' ? '' : ' ·'} ${s.streak_up} of ${n} towards ${towards}.`;
-      if (s.streak_down > 0) return `${head}${s.direction === 'set' ? '' : ' ·'} ${s.streak_down} of ${n} short sessions.`;
-      return s.direction === 'set' ? head : `${head}.`;
+      const at = load === null ? 'the same weight' : log.slot === 'pull_up' && load === 0 ? 'bodyweight' : `${kg(load)} kg${unit}`;
+      if (s.withheld) return `You've earned a step up, but nothing goes up after week 22. Stay at ${at}.`;
+      if (s.direction === 'up') return s.delta_kg !== undefined && load !== null ? `Up to ${at} next time.` : `Go up ${s.increment.kind === 'text' ? s.increment.text : 'one step'} next time.`;
+      if (s.direction === 'down') return s.delta_kg !== undefined && load !== null ? `Down to ${at} next time.` : `Go down ${s.increment.kind === 'text' ? s.increment.text : 'one step'} next time.`;
+      const head = s.direction === 'set' && load !== null ? `Starting at ${at}.` : `Stay at ${at}.`;
+      if (s.streak_up > 0 && canStillGoUp(config, log.date)) return `${head} ${moreLikeThis(n - s.streak_up)} and it goes up${inc !== null && load !== null ? ` to ${kg(load + inc)} kg${unit}` : ' a step'}.`;
+      if (s.streak_down > 0) return `${head} That was short; ${moreLikeThis(n - s.streak_down).toLowerCase()} and it goes down.`;
+      return head;
     }
     case 'explosive': {
       const e = o as ExplosiveOutcome;
       switch (e.rule) {
         case 'first':
-          return `Load set at ${kg(e.load_after)} kg.`;
+          return `Starting at ${kg(e.load_after)} kg.`;
         case 'changed':
-          return `Load changed to ${kg(e.load_after)} kg; the count restarts.`;
+          return `Now at ${kg(e.load_after)} kg. The count towards the next step starts again.`;
         case 'step':
           return `Up to ${kg(e.load_after)} kg next time.`;
-        case 'clean':
-          return `Holding ${kg(e.load_after)} kg · ${e.clean_streak} clean session${e.clean_streak === 1 ? '' : 's'} banked.`;
+        case 'clean': {
+          const left = (config.slots[log.slot]?.streak ?? 2) - e.clean_streak;
+          return `Stay at ${kg(e.load_after)} kg.${left > 0 && canStillGoUp(config, log.date) ? ` ${numberWord(left)} more ${left === 1 ? 'session' : 'sessions'} with no set cut short and it goes up.` : ''}`;
+        }
         case 'cut':
-          return `Holding ${kg(e.load_after)} kg; a set was cut short, so the count restarts.`;
+          return `Stay at ${kg(e.load_after)} kg. A set was cut short, so the count towards the next step starts again.`;
         case 'withheld':
-          return `Step earned, but no increases after week 22.`;
+          return `You've earned a step up, but nothing goes up after week 22. Stay at ${kg(e.load_after)} kg.`;
         case 'held':
-          return `Holding ${kg(e.load_after)} kg. No more weight is added to this lift.`;
+          return `Stay at ${kg(e.load_after)} kg. No more weight goes on this lift.`;
         case 'fixed':
           return 'Same dumbbells all block.';
       }
       return '';
     }
     case 'skip':
-      return 'Nothing moves.';
+      return NO_CHANGE;
     case 'swap':
       // A.32: a swapped main lift counts for the rotation only.
-      return step.explanation.steps.some((x) => x.rule === 'swap_day') ? "Nothing moves. It counts as today's main lift, so the other day comes next." : 'Nothing moves.';
+      return step.explanation.steps.some((x) => x.rule === 'swap_day') ? `${NO_CHANGE} It counts as the day's main lift, so the other day comes next.` : NO_CHANGE;
     case 'phase_test':
-      return 'Recorded. Nothing moves.';
+      return `Kept for the record. ${NO_CHANGE}`;
     case 'cmj': {
       const m = /Running mean of (\d+): ([\d.]+) cm/.exec(step.explanation.summary);
-      return m ? `Average ${m[2]} cm over ${m[1]}.` : '';
+      return m ? (m[1] === '1' ? 'Your first jump test.' : `Your average over ${m[1]} tests is ${m[2]} cm.`) : '';
     }
     case 'tm_override': {
       const from = numberFrom(step, 'from');
       const to = numberFrom(step, 'to');
-      return from !== undefined && to !== undefined ? `Estimated max set by hand ${em(from)} → ${em(to)} kg.` : step.explanation.summary;
+      return from !== undefined && to !== undefined ? `You set the estimated max to ${em(to)} kg, from ${em(from)} kg.` : step.explanation.summary;
     }
     case 'depth_jump_height':
       return `Drop height set to ${log.height_cm} cm.`;
     case 'tissue_check':
-      return Object.values(log.scores).some((v) => (v ?? 0) > 3) ? 'Above 3/10: the flare protocol applies.' : '';
+      return Object.values(log.scores).some((v) => (v ?? 0) > 3) ? 'Above 3/10: follow the flare protocol.' : '';
     default:
       return '';
   }
 }
+
+export const numberWord = (n: number): string => ({ 1: 'One', 2: 'Two', 3: 'Three' })[n] ?? String(n);
+/** "One more session like this". */
+const moreLikeThis = (n: number): string => `${numberWord(n)} more ${n === 1 ? 'session' : 'sessions'} like this`;
+/** Whether a next session could still step up (engine A.10: none after the freeze week). */
+const canStillGoUp = (config: ProgrammeConfig, date: IsoDate): boolean => programmeWeek(config, date) < config.freeze.no_upward_steps_after_week;
 
 // ---------------------------------------------------------------------
 // release 2 helpers (ui_spec §14)
@@ -606,7 +623,7 @@ export function planLiftText(state: State, lift: LiftId, config: ProgrammeConfig
   const s = prescribe(state, config, date, lift === 'front_squat' ? 1 : 2);
   const item = s.kind === 'session' ? s.blocks.flatMap((b) => b.items).find((i) => i.kind === 'slot' && i.slot === lift) : undefined;
   const p = item && item.kind === 'slot' ? item.prescription : prescribeLift(state, config, lift, date);
-  if (p.kind !== 'lift') return 'refer to project';
+  if (p.kind !== 'lift') return 'ask your coach';
   const single = p.single_suggested && !p.single_suggested.taken ? 'test single, then ' : '';
   if (p.mode === 'wave' && p.position !== undefined) return `${single}${POSITION_LABEL[p.position].toLowerCase()} ${kg(p.load)} kg`;
   const sets = p.sets_max !== undefined && p.sets_max !== p.sets ? `${p.sets} to ${p.sets_max}` : `${p.sets}`;
@@ -616,14 +633,14 @@ export function planLiftText(state: State, lift: LiftId, config: ProgrammeConfig
 /** The next session for a lift, in words: "Heavy week 87.5 kg". */
 export function nextFor(state: State, lift: LiftId, config: ProgrammeConfig, date: IsoDate): string {
   const p = prescribeLift(state, config, lift, date);
-  if (p.kind !== 'lift') return 'refer to project';
+  if (p.kind !== 'lift') return 'ask your coach';
   return `${p.position !== undefined ? `${POSITION_LABEL[p.position]} ` : ''}${kg(p.load)} kg`;
 }
 
 function streakText(up: number, down: number, n: number): string {
-  if (up > 0) return `${up} of ${n} towards a step up`;
-  if (down > 0) return `${down} of ${n} short sessions`;
-  return `0 of ${n}`;
+  if (up > 0) return `${up} of ${n} good sessions towards a step up`;
+  if (down > 0) return `${down} of ${n} short sessions towards a step down`;
+  return 'no count running';
 }
 
 /** Every derived difference between two states, in plain words. */
@@ -643,7 +660,7 @@ export function stateDiff(a: State, b: State, config: ProgrammeConfig, date: Iso
     if (na !== nb) lines.push(`${name} next session: ${na} → ${nb}`);
     if (la.single_scheduled !== lb.single_scheduled) lines.push(`${name}: test single ${lb.single_scheduled ? 'now suggested' : 'no longer suggested'}`);
   }
-  if (a.rdl.load_kg !== b.rdl.load_kg) lines.push(`${displayName('rdl', config)} next load ${kg(a.rdl.load_kg)} → ${kg(b.rdl.load_kg)} kg`);
+  if (a.rdl.load_kg !== b.rdl.load_kg) lines.push(`${displayName('rdl', config)} next time ${kg(a.rdl.load_kg)} → ${kg(b.rdl.load_kg)} kg`);
   const accIds = new Set([...Object.keys(a.accessories), ...Object.keys(b.accessories)]);
   for (const id of accIds) {
     const x = a.accessories[id] ?? { load: null, streak_up: 0, streak_down: 0 };
@@ -660,7 +677,7 @@ export function stateDiff(a: State, b: State, config: ProgrammeConfig, date: Iso
     const y = b.explosive?.[id];
     const name = displayName(id, config);
     if (x?.load !== y?.load) lines.push(`${name} ${x ? `${kg(x.load)} kg` : 'not set'} → ${y ? `${kg(y.load)} kg` : 'not set'}`);
-    else if (x?.clean_streak !== y?.clean_streak) lines.push(`${name}: ${x?.clean_streak ?? 0} → ${y?.clean_streak ?? 0} clean sessions banked`);
+    else if (x?.clean_streak !== y?.clean_streak) lines.push(`${name}: ${x?.clean_streak ?? 0} → ${y?.clean_streak ?? 0} sessions with no set cut short`);
   }
   if (a.depth_jump.height_cm !== b.depth_jump.height_cm) lines.push(`Drop height ${a.depth_jump.height_cm ?? 'not set'} → ${b.depth_jump.height_cm ?? 'not set'} cm`);
   if (a.cmj.series.length !== b.cmj.series.length) lines.push(`Jump test readings ${a.cmj.series.length} → ${b.cmj.series.length}`);
@@ -888,17 +905,22 @@ export interface RecordView {
   /** Logged in the session but not in the plan. */
   extras: ReplayStep[];
   counts: RecordCounts;
+  /** The length to show: the athlete's own figure, else the logging clock when it is believable (ui §40). */
   minutes?: number;
 }
 
+/** ui §40 (v1.12): past this a logging clock means the session was left open, not that it was long. */
+export const LONGEST_CLOCK_MIN = 150;
+
 const ROW_KINDS = new Set(['barbell', 'rdl', 'slot', 'fixed', 'explosive', 'skip', 'cmj', 'swap', 'phase_test']);
 
-/** "2 done · 6 not recorded", "7 done · 2 skipped · 1 not recorded": separate counts, zeros left out. */
+/** "2 done · 6 not logged", "7 done · 2 skipped · 1 not logged": separate counts, zeros left out; "All 8 done". */
 export function countsText(c: RecordCounts): string {
   const parts: string[] = [];
+  if (c.done > 1 && c.done === c.planned) return `All ${c.done} done`;
   if (c.done) parts.push(`${c.done} done`);
   if (c.skipped) parts.push(`${c.skipped} skipped`);
-  if (c.notRecorded) parts.push(`${c.notRecorded} not recorded`);
+  if (c.notRecorded) parts.push(`${c.notRecorded} not logged`);
   return parts.join(' · ') || 'Nothing planned';
 }
 
@@ -955,7 +977,7 @@ function buildRecord(history: History, base: State, state: State, config: Progra
     notRecorded: view.rows.filter((r) => r.status === 'not_logged').length,
   };
   const end = [...steps].reverse().find((s) => s.item.log.kind === 'session_end');
-  if (end && end.item.log.kind === 'session_end' && end.item.log.minutes !== undefined) view.minutes = end.item.log.minutes;
+  if (end && end.item.log.kind === 'session_end' && end.item.log.minutes !== undefined && end.item.log.minutes <= LONGEST_CLOCK_MIN) view.minutes = end.item.log.minutes;
   // A.42: the athlete's own figure wins over the logging clock.
   const length = [...steps].reverse().find((s) => s.item.log.kind === 'session_length');
   if (length && length.item.log.kind === 'session_length') view.minutes = length.item.log.minutes;
@@ -1000,4 +1022,150 @@ export function blockWeekText(config: ProgrammeConfig, date: IsoDate): string {
   const label = BLOCK_LABEL[meso.id].split(':')[0]!;
   const n = meso.weeks[1] - meso.weeks[0] + 1;
   return `${label} · week ${programmeWeek(config, date) - meso.weeks[0] + 1} of ${n}`;
+}
+
+// ---------------------------------------------------------------------
+// History as a diary, and what is different today (ui_spec_v1_12.md §38, §39)
+// ---------------------------------------------------------------------
+
+/** "95 kg × 2, 3 left": a set in a list, where the heading already says it is the last one. */
+export function shortDid(log: AnyLog, config: ProgrammeConfig): string {
+  return didText(log, config).replace(' on the last set', '');
+}
+
+/** What the day's main lift was, for a History row: "Front squat 95 kg × 2, 3 left". */
+export function mainLiftLine(view: RecordView, config: ProgrammeConfig): string {
+  const parts: string[] = [];
+  for (const row of view.rows) {
+    if (row.item.slot !== 'front_squat' && row.item.slot !== 'deadlift') continue;
+    const name = displayName(row.item.slot, config);
+    if (!row.step) parts.push(`${name} not logged`);
+    else if (row.status === 'skipped') parts.push(`${name} skipped`);
+    else if (row.swapped && row.step.item.log.kind === 'swap') parts.push(`${row.step.item.log.to} instead of ${name.toLowerCase()}`);
+    else parts.push(`${name} ${shortDid(row.step.item.log, config)}`);
+  }
+  return parts.join('. ');
+}
+
+export interface LiftPoint {
+  step: ReplayStep;
+  date: IsoDate;
+  /** What the chart plots: the estimated max for the two main lifts, centimetres for the jump test, else the weight used. */
+  value: number;
+}
+
+export interface LiftHistory {
+  slot: string;
+  /** Oldest first. */
+  points: LiftPoint[];
+}
+
+const LIFT_KINDS = new Set(['barbell', 'rdl', 'slot', 'explosive', 'cmj', 'single', 'tm_override']);
+
+/** Every exercise logged with a number, each with its numbers in date order. */
+export function liftHistories(history: History): Map<string, LiftHistory> {
+  const out = new Map<string, LiftHistory>();
+  history.steps.forEach((step) => {
+    const l = step.item.log;
+    if (!LIFT_KINDS.has(l.kind)) return;
+    const slot = slotOfLog(l);
+    if (!slot) return;
+    let value: number | undefined;
+    if (l.kind === 'barbell') {
+      const o = step.outcome as BarbellOutcome | null;
+      value = o ? estimatedMax(o.tm_after) : undefined;
+    } else if (l.kind === 'single') {
+      const tm = numberFrom(step, 'tm_after');
+      value = tm !== undefined ? estimatedMax(tm) : undefined;
+    } else if (l.kind === 'tm_override') value = estimatedMax(l.tm);
+    else if (l.kind === 'cmj') value = l.value;
+    else if (l.kind === 'rdl' || l.kind === 'slot' || l.kind === 'explosive') value = l.load;
+    if (value === undefined) return;
+    const h = out.get(slot) ?? { slot, points: [] };
+    h.points.push({ step, date: l.date, value });
+    out.set(slot, h);
+  });
+  // Corrections can add an older entry late, so order by date; entries of one date keep their log order.
+  for (const h of out.values()) h.points.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  return out;
+}
+
+/** The value at the end of each date, for a chart: several entries on one day are one point. */
+export function dailyValues(h: LiftHistory): { date: IsoDate; value: number }[] {
+  const byDate = new Map<IsoDate, number>();
+  for (const p of h.points) byDate.set(p.date, p.value);
+  return [...byDate.entries()].map(([date, value]) => ({ date, value }));
+}
+
+const isMain = (slot: string): boolean => slot === 'front_squat' || slot === 'deadlift';
+
+/** "109.9 kg", "24 kg", "Bodyweight", "47.5 cm". */
+export function liftValueText(slot: string, value: number): string {
+  if (slot === 'cmj') return `${kg(value)} cm`;
+  return isMain(slot) ? `${f1(value)} kg` : loadText(slot, value);
+}
+
+/**
+ * Whether a lift is moving, in one line of plain fact: the change since it was
+ * first logged, or how long it has stayed put. No judgement (ui_spec §1.5).
+ */
+export function trendText(h: LiftHistory): string {
+  const days = dailyValues(h);
+  const last = days[days.length - 1]!;
+  const first = days[0]!;
+  if (days.length === 1) return `First logged ${prettyDate(last.date)}`;
+  let same = 1;
+  while (same < days.length && Math.abs(days[days.length - 1 - same]!.value - last.value) < 0.05) same += 1;
+  if (same === days.length) return days.length === 2 ? 'Same both times' : `Same all ${days.length} times`;
+  if (same >= 3) return `Same for the last ${same}`;
+  const d = last.value - first.value;
+  const unit = h.slot === 'cmj' ? 'cm' : 'kg';
+  if (Math.abs(d) < 0.05) return `Back where it was on ${prettyDate(first.date)}`;
+  return `${d > 0 ? 'Up' : 'Down'} ${isMain(h.slot) ? f1(Math.abs(d)) : kg(Math.abs(d))} ${unit} since ${prettyDate(first.date)}`;
+}
+
+/** Tests and warm-up jumps are not variety; they come and go by rule. */
+const NOT_VARIETY = new Set(['phase_test', 'cmj']);
+
+/**
+ * What is different between this plan and the last one of the same day:
+ * exercises that are new or gone, main lifts with a new dose, weights that
+ * changed. "Was" is what was lifted that day where it was logged, else its plan.
+ * Facts only; at most `max` lines.
+ */
+export function differences(now: PlanSnapshot, last: RecordView, config: ProgrammeConfig, max = 4): string[] {
+  if (!last.plan) return [];
+  const before = last.plan.items.map((i): PlanItem => {
+    const l = last.rows.find((r) => r.item.slot === i.slot)?.step?.item.log;
+    if (l?.kind === 'barbell') return { ...i, load: l.prescribed.load, sets: l.prescribed.sets, reps: l.prescribed.reps };
+    return l?.kind === 'slot' || l?.kind === 'rdl' || l?.kind === 'explosive' ? { ...i, load: l.load } : i;
+  });
+  const name = (slot: string, first: boolean): string => {
+    const n = displayName(slot, config);
+    return first ? n : n.charAt(0).toLowerCase() + n.slice(1);
+  };
+  const list = (items: PlanItem[]): string => items.map((i, k) => name(i.slot, k === 0)).join(', ');
+  const was = new Map(before.map((i) => [i.slot, i] as const));
+  const is = new Set(now.items.map((i) => i.slot));
+  const lines: string[] = [];
+  for (const i of now.items) {
+    const w = was.get(i.slot);
+    if (!w || !isMain(i.slot) || i.load == null || w.load == null) continue;
+    if (i.reps !== w.reps || i.sets !== w.sets || i.load !== w.load) lines.push(`${name(i.slot, true)}: ${i.sets} × ${i.reps} at ${kg(i.load)} kg, was ${w.sets} × ${w.reps} at ${kg(w.load)} kg`);
+  }
+  const added = now.items.filter((i) => !was.has(i.slot) && !NOT_VARIETY.has(i.slot));
+  if (added.length) lines.push(`New: ${list(added)}`);
+  const heavier = now.items.filter((i) => !isMain(i.slot) && i.load != null && was.get(i.slot)?.load != null && i.load > was.get(i.slot)!.load!);
+  if (heavier.length) lines.push(`Heavier: ${heavier.map((i, k) => `${name(i.slot, k === 0)} ${loadText(i.slot, i.load!)}`).join(', ')}`);
+  const gone = before.filter((i) => !is.has(i.slot) && !NOT_VARIETY.has(i.slot));
+  if (gone.length) lines.push(`Not today: ${list(gone)}`);
+  const lighter = now.items.filter((i) => !isMain(i.slot) && i.load != null && was.get(i.slot)?.load != null && i.load < was.get(i.slot)!.load!);
+  if (lighter.length) lines.push(`Lighter: ${lighter.map((i, k) => `${name(i.slot, k === 0)} ${loadText(i.slot, i.load!)}`).join(', ')}`);
+  return lines.slice(0, max);
+}
+
+/** "Front squat day", from the plan's one main lift; empty in the taper, which has both. */
+export function dayName(plan: { items: PlanItem[] }, config: ProgrammeConfig): string {
+  const mains = plan.items.filter((i) => isMain(i.slot));
+  return mains.length === 1 ? `${displayName(mains[0]!.slot, config)} day` : '';
 }

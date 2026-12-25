@@ -7,7 +7,7 @@ import { ATHLETE_SHAPED, item, logJumpTest, open } from './helpers';
 
 test('§30 the jump test card sits straight after the warm-up and says so', async ({ page }) => {
   await open(page, '2026-11-16T18:00:00+08:00', ATHLETE_SHAPED);
-  const texts = await page.locator('.card').allInnerTexts();
+  const texts = await page.locator('.run-sheet .item').allInnerTexts();
   const warm = texts.findIndex((t) => t.includes('Your glute warm-up'));
   const jump = texts.findIndex((t) => t.startsWith('Jump test'));
   expect(warm).toBeGreaterThanOrEqual(0);

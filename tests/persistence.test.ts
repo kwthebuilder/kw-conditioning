@@ -96,7 +96,7 @@ describe('export content', () => {
   });
 
   it('carries the versions and the training maxes', () => {
-    expect(md).toMatch(/spec engine_spec_v1_14 \| config 1\.14 \| vectors 1\.14 \| state schema 1/);
+    expect(md).toMatch(/spec engine_spec_v1_14 \| config 1\.15 \| vectors 1\.15 \| state schema 1/);
     expect(md).toContain('| Conventional deadlift | 150.3 |');
   });
 

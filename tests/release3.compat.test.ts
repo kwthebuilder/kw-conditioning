@@ -89,7 +89,7 @@ describe('sessions dated before 19 Oct keep the plans they were shown (engine A.
     expect(r.counts).toEqual(old.counts);
   });
 
-  it('the 8 Oct row still reads "Day 2 · 2 done · 6 not recorded"', () => {
+  it('the 8 Oct row still reads "Day 2 · 2 done · 6 not logged"', () => {
     const g = groups.find((x) => x.date === '2026-10-08')!;
     const r = recordOf(h, INITIAL_STATE, ATHLETE, cfg, g);
     expect(r.counts).toMatchObject({ done: 2, notRecorded: 6 });
@@ -146,15 +146,15 @@ describe('interface lines (ui_spec_v1_4.md)', () => {
     }
   });
 
-  it('a swap reads "Swapped to …", nothing moves, and a swapped main lift says the other day comes next', () => {
+  it('a swap reads "Did … instead", no weight changes, and a swapped main lift says the other day comes next', () => {
     const s = apply([
       { kind: 'swap', slot: 'pull_up', date: '2026-10-19', to: 'Chest-supported row', load: 30, sets_done: 3, last_set: { reps: 10, rir: 2 } },
       { kind: 'swap', slot: 'front_squat', date: '2026-10-19', to: 'Belt squat' },
     ], ATHLETE);
     const steps = buildHistory(INITIAL_STATE, s, cfg).steps.slice(-2);
-    expect(didText(steps[0]!.item.log, cfg)).toBe('Swapped to Chest-supported row · 30 kg · 3 sets · last set 10, 2 left');
-    expect(outcomeLine(steps[0]!, cfg)).toBe('Nothing moves.');
-    expect(outcomeLine(steps[1]!, cfg)).toBe("Nothing moves. It counts as today's main lift, so the other day comes next.");
+    expect(didText(steps[0]!.item.log, cfg)).toBe('Did Chest-supported row instead, 30 kg, 3 sets, 10 on the last set, 2 left');
+    expect(outcomeLine(steps[0]!, cfg)).toBe("Your weights don't change.");
+    expect(outcomeLine(steps[1]!, cfg)).toBe("Your weights don't change. It counts as the day's main lift, so the other day comes next.");
     expect(defaultDay(s)).toBe(2);
     const md = exportMarkdown(s, cfg, '2026-10-19').markdown;
     expect(md).toContain('- 2026-10-19 Weighted pull-up: swapped to Chest-supported row, 3 sets, last set 30.0 × 10 @ RIR 2');
@@ -177,8 +177,8 @@ describe('interface lines (ui_spec_v1_4.md)', () => {
     expect(plannedText(pt)).toBe('Film 3 depth jumps and 1 trap-bar jump set');
     const after = apply([{ kind: 'phase_test', date: '2026-11-09', rsi: 2.14, trap_bar_cm: 41.5 }]);
     const step = buildHistory(INITIAL_STATE, after, cfg).steps.at(-1)!;
-    expect(didText(step.item.log, cfg)).toBe('Reactive strength index 2.14 · trap-bar jump 41.5 cm');
-    expect(outcomeLine(step, cfg)).toBe('Recorded. Nothing moves.');
+    expect(didText(step.item.log, cfg)).toBe('Reactive strength 2.14, trap-bar jump 41.5 cm');
+    expect(outcomeLine(step, cfg)).toBe("Kept for the record. Your weights don't change.");
     expect(exportMarkdown(after, cfg, '2026-11-09').markdown).toContain('- 2026-11-09 Phase-start test: best reactive strength index 2.14, best trap-bar jump 41.5 cm');
   });
 });
