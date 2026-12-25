@@ -4,7 +4,7 @@
  * about the past comes from replaying the log (engine A.28), so a
  * corrected entry reads the same everywhere.
  */
-import type { IsoDate, LiftId, MesocycleId, Position, ProgrammeConfig, State } from '../config/types';
+import type { IsoDate, LiftId, MesocycleId, Position, ProgrammeConfig, SlotItem, State } from '../config/types';
 import {
   daysBetween,
   defaultDay,
@@ -250,14 +250,21 @@ export function dayFor(steps: readonly ReplayStep[], date: IsoDate, config: Prog
   const meso = mesocycleOn(config, date);
   const tpl = meso ? templateFor(config, meso, date) : undefined;
   if (!tpl || tpl.both_days) return undefined;
-  const slotsOf = (day: 'day1' | 'day2') => new Set(tpl[day]!.blocks.flatMap((b) => b.items).flatMap((it) => (typeof it === 'string' ? [] : [it.slot])));
-  const d1 = slotsOf('day1');
-  const d2 = slotsOf('day2');
+  const itemsOf = (day: 'day1' | 'day2') => tpl[day]!.blocks.flatMap((b) => b.items).flatMap((it) => (typeof it === 'string' ? [] : [it]));
+  const d1 = itemsOf('day1');
+  const d2 = itemsOf('day2');
+  const week = programmeWeek(config, date);
+  // v1.14 (A.48): a slot may move between days part-way through a block, so the items in force that week are read first.
+  const inForce = (it: SlotItem): boolean => (it.from_week === undefined || week >= it.from_week) && (it.until_week === undefined || week <= it.until_week);
+  const onlyDay = (slot: string, when: (it: SlotItem) => boolean): SessionDay | undefined => {
+    const on = (items: SlotItem[]): boolean => items.some((it) => it.slot === slot && when(it));
+    return on(d1) === on(d2) ? undefined : on(d1) ? 1 : 2;
+  };
   for (const s of steps) {
     const slot = slotOfLog(s.item.log);
     if (!slot || !ITEM_KINDS.has(s.item.log.kind)) continue;
-    if (d1.has(slot) && !d2.has(slot)) return 1;
-    if (d2.has(slot) && !d1.has(slot)) return 2;
+    const day = onlyDay(slot, inForce) ?? onlyDay(slot, () => true);
+    if (day !== undefined) return day;
   }
   return undefined;
 }
@@ -442,6 +449,8 @@ export function outcomeLine(step: ReplayStep, config: ProgrammeConfig): string {
           return `Holding ${kg(e.load_after)} kg; a set was cut short, so the count restarts.`;
         case 'withheld':
           return `Step earned, but no increases after week 22.`;
+        case 'held':
+          return `Holding ${kg(e.load_after)} kg. No more weight is added to this lift.`;
         case 'fixed':
           return 'Same dumbbells all block.';
       }

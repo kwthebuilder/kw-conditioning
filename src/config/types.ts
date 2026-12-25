@@ -220,6 +220,8 @@ export interface Slot {
   start_pct_dl_tm?: number;
   /** A.24: the slot carries a load set by the athlete's first log. */
   load_rule?: 'carry';
+  /** v1.14 (A.49): carry slots only. From this programme week the load no longer steps up; the athlete can still log a different weight. */
+  hold_from_week?: number;
 
   // class E (plyometric)
   contacts?: Contacts;
@@ -241,6 +243,8 @@ export interface SlotItem {
   variant?: string;
   inside_rest?: boolean;
   until_week?: number;
+  /** v1.14 (A.48): the item is in the session only from this programme week. */
+  from_week?: number;
   contacts?: number;
   /** TAPER only: which day of the shared template this item belongs to. */
   day?: 1 | 2;
@@ -283,6 +287,8 @@ export interface TemplateBlock {
 
 export interface SessionTemplate {
   target_min: number;
+  /** v1.14 (A.50): minutes by programme-week span ("16-19"), replacing `target_min` in those weeks. Display only. */
+  target_min_by_week?: Record<string, number>;
   /** Pre-session measurements, e.g. ["cmj"]. */
   pre?: string[];
   /** v1.7 (A.41): on a both_days template, the days `pre` applies to; absent means every day. */

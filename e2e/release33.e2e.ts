@@ -30,5 +30,6 @@ test('§31 the phase-start test says what reactive strength is and works it out 
 test('§29 Block 3 Day 1 keeps a heavy press: 2 × 6 dumbbell push press alternating with the pull-up', async ({ page }) => {
   await open(page, '2026-12-28T18:00:00+08:00', ATHLETE_SHAPED);
   await expect(page.locator('body')).toContainText('Dumbbell push press');
-  await expect(page.locator('body')).toContainText('about 68 min');
+  // config v1.14 (rationale v3.12): in weeks 16 to 19 the fast push press is on Day 2, so Day 1 reads about 61 min.
+  await expect(page.locator('body')).toContainText('about 61 min');
 });
