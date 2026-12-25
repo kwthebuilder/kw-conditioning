@@ -1045,7 +1045,7 @@
         "reps": 3,
         "from_week": 16,
         "until_week": 19,
-        "note": "2 sets from this week, and the weight is held. Lower the bar only to just above the kneecaps, bring it back to mid-thigh, then jump as high as you can. The shrug is the follow-through."
+        "note": "2 sets in weeks 16 to 19. Use the same weight as last time: none is added, so do not work up to a heavier one. Lower the bar only to just above the kneecaps, bring it back to mid-thigh, then jump as high as you can. The shrug is the follow-through."
        },
        {
         "slot": "bss_jump",
@@ -1061,7 +1061,7 @@
         "reps": 3,
         "from_week": 16,
         "until_week": 19,
-        "note": "Moved here from Day 1 for weeks 16 to 19. Light and fast: the same light dumbbells every week."
+        "note": "Moved here from Day 1 for weeks 16 to 19. First time: pick a light pair you can drive fast, then keep that pair every week."
        },
        {
         "slot": "jump_shrug",

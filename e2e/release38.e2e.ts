@@ -22,7 +22,7 @@ test('§37 week 16 Day 2: jump shrug 2 sets, split squat jump, light push press,
   await expect(page.locator('body')).toContainText('about 77 min, 80 max');
 
   const shrug = item(page, 'Jump shrug');
-  await expect(shrug).toContainText('2 sets from this week, and the weight is held.');
+  await expect(shrug).toContainText('2 sets in weeks 16 to 19. Use the same weight as last time: none is added, so do not work up to a heavier one.');
   await expect(shrug).toContainText('jump as high as you can');
 
   const jump = item(page, 'Bulgarian split squat jump');
@@ -33,7 +33,7 @@ test('§37 week 16 Day 2: jump shrug 2 sets, split squat jump, light push press,
 
   const press = item(page, 'Dumbbell push press, fast');
   await expect(press).toBeVisible();
-  await expect(press).toContainText('Moved here from Day 1 for weeks 16 to 19.');
+  await expect(press).toContainText('Moved here from Day 1 for weeks 16 to 19. First time: pick a light pair you can drive fast, then keep that pair every week.');
 
   // The three explosive items share the open block, in order; the deadlift is a later one.
   const names = await page.locator('.card.focus .item').getByRole('heading').allInnerTexts();

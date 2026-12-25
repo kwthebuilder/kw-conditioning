@@ -56,10 +56,10 @@ describe('weeks 16 to 19: the explosive work on each day (A.48)', () => {
       expect(ids(s).slice(0, 4), date).toEqual(['jump_shrug', 'bss_jump', 'db_pp_explosive', 'deadlift']);
       expect(ids(s).filter((x) => x === 'jump_shrug'), date).toHaveLength(1);
       expect(itemOf(s, 'jump_shrug').template).toMatchObject({ sets: 2, reps: 3 });
-      expect(itemOf(s, 'jump_shrug').template.note).toMatch(/^2 sets from this week, and the weight is held\./);
+      expect(itemOf(s, 'jump_shrug').template.note).toMatch(/^2 sets in weeks 16 to 19\. Use the same weight as last time: none is added, so do not work up to a heavier one\./);
       expect(itemOf(s, 'bss_jump').template).toMatchObject({ sets: 2, reps: 3, per_side: true });
       expect(itemOf(s, 'db_pp_explosive').template).toMatchObject({ sets: 3, reps: 3 });
-      expect(itemOf(s, 'db_pp_explosive').template.note).toMatch(/^Moved here from Day 1 for weeks 16 to 19\./);
+      expect(itemOf(s, 'db_pp_explosive').template.note).toMatch(/^Moved here from Day 1 for weeks 16 to 19\. First time: pick a light pair you can drive fast, then keep that pair every week\.$/);
     }
   });
 
