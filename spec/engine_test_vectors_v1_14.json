@@ -7,7 +7,7 @@
   "beta": 0.002,
   "load": 0
  },
- "notes": "Every case must pass before any UI work. 'input' fields map to update(); 'next_loads' are displayed loads at 80/85/90% of the resulting TM after rounding (nearest 2.5, ties down). v1.1: out-of-scope blocks removed (trap_bar_jump, cmj, flare_ladder, gap); accessory slot ids now match the config; cases added for the phase 1 rulings and for manual overrides. v1.2: ramp, ladder and day-selection cases added for phase 3; golden log is now r4; file names corrected. v1.3: explosive (A.24) and rounds (A.25) blocks added. v1.4 (9 Oct 2026): every v1.3 block unchanged; adds `skip` (A.26) and `amend` (A.28). Base for both blocks is initial_state_v1_1.json. Steps are AnyLog objects passed to update(); a correction is a list of actions passed to amend(). Expected values are hand-computed from §2 and §3. v1.5 (10 Oct 2026): every v1.4 block unchanged except `session.ladder`. Under programme_config_v1_5.json the ladder schedule is empty (one 51 cm box, no ladder; ui_spec_v1_3.md §13A test 19), so the cases that expected rsi_ladder now expect the template's normal reactive items: 21 Sep Day 1 holds depth_jump with 6 contacts, and 9 Nov Day 1 holds depth_jump and depth_landing. `golden_sessions` stays pinned to programme_config_v1_3.json, the config in force on 21 Sep. v1.6 (19 Oct 2026): every v1.5 block unchanged. `pinned` names the config each template-dependent block is read against: golden_sessions against programme_config_v1_3.json, session.ladder and rounds against programme_config_v1_5.json (the M2 contrast rounds they describe are gone from v1.6), every other block against programme_config_v1_6.json. Adds `swap` (A.32), `rep_override` (A.33), `first_load`, `audit_trims` (A.34), `phase_tests` (A.35), `record_only` (A.29, A.35, A.36), `templates` and `removed_slots`. Base for every new block is initial_state_v1_1.json; a `state_patch` is deep-merged into it. Expected values are hand-computed from the rules. v1.10 (12 Nov 2026): every v1.9 block unchanged except `templates` and `audit_trims`, whose main-lift items now read the heavy doubles of programme_config_v1_10.json (mode heavy_doubles; 3 doubles in Block 2 with no range, 2 in Blocks 3 and 4, 1 in the taper). `pinned.default` moves to programme_config_v1_10.json. Adds `heavy_doubles` (A.43: what is prescribed, and what the last double does to the training max) and `single_rir` (A.44: a test single read by its reps left). In both, `logs` are AnyLog objects passed to update() in order from the patched initial state; `expect.tm` is the lift's unrounded training max after the last log, to tolerance.tm. Expected values are hand-computed from A.43 and A.44. v1.11 (12 Nov 2026): every v1.10 block unchanged except `templates` (Block 2 Day 2) and `audit_trims` (first Day 2 of Block 2), which now read programme_config_v1_11.json: landmine clean and push press 2 sets per side, split squat 2 per side, seated abduction 2, row 2, overhead carry 1 per side, target 71 min (design rationale v3.8). `pinned.default` moves to programme_config_v1_11.json. v1.12 (24 Nov 2026): every v1.11 block unchanged; `pinned.default` moves to programme_config_v1_12.json. Adds `alternate_weeks` (A.46, design rationale v3.9): `prescribe` reads the main lift on B weeks (programme weeks 12 and 14, Block 2) and A weeks, with load = TM x 0.87/0.90 x 0.9722, rounded to the nearest 2.5 kg, ties down; `items` reads a session item's reps, variant, note opening and B-week flag (null means absent); `update` checks that a B-week last set is read by A.43 unchanged. Expected values hand-computed. v1.13 (14 Dec 2026): every v1.12 block unchanged except `templates` (Blocks 3 and 4 and the taper), `audit_trims` (first Day 2 of Block 3) and one `heavy_doubles.prescribe` case, which now read programme_config_v1_13.json (design rationale v3.10): on Day 1 the Spanish squat holds come last; on Day 2 the landmine clean and push press and the overhead carry are gone and a strict press, 3 sets, pairs with the row, 3 sets; target 68 min; programme weeks 16, 18, 20, 22 and 24 are B weeks, so the main lifts are triples there (A.46) and the press item is the slot landmine_strict_press (A.47); the taper's Day 2 has the explosive DB push press 2 x 3 and the strict press 2 sets in place of the clean and push press. The heavy_doubles case 'Block 3 Day 1: 2 doubles' moves from 28 Dec (now a B week) to 4 Jan (week 17), same numbers. `pinned.default` moves to programme_config_v1_13.json. `alternate_weeks` gains Block 3, Block 4 and taper cases: `prescribe` for B-week triples in Block 3, `items` for the B-week slot (expect.slot is the slot that stands in). Expected values hand-computed. v1.14 (25 Dec 2026): every v1.13 block unchanged except `templates` and `explosive`, which now read programme_config_v1_14.json (design rationale v3.12). `templates`: in programme weeks 16 to 19 the explosive DB push press is on Day 2 (3 x 3), not Day 1; the jump shrug is 2 sets; the Bulgarian split squat jump (slot bss_jump, 2 x 3 per side) follows it; target 61 min on Day 1 and 77 on Day 2 (A.48, A.50). Week 15 and Block 4 cases show the earlier layout on either side. `explosive`: the jump shrug holds its load from week 16 (A.49); a logged change is still taken; week 15 and the other carry slots step as before. `pinned.default` moves to programme_config_v1_14.json. Expected values hand-computed.",
+ "notes": "Every case must pass before any UI work. 'input' fields map to update(); 'next_loads' are displayed loads at 80/85/90% of the resulting TM after rounding (nearest 2.5, ties down). v1.1: out-of-scope blocks removed (trap_bar_jump, cmj, flare_ladder, gap); accessory slot ids now match the config; cases added for the phase 1 rulings and for manual overrides. v1.2: ramp, ladder and day-selection cases added for phase 3; golden log is now r4; file names corrected. v1.3: explosive (A.24) and rounds (A.25) blocks added. v1.4 (9 Oct 2026): every v1.3 block unchanged; adds `skip` (A.26) and `amend` (A.28). Base for both blocks is initial_state_v1_1.json. Steps are AnyLog objects passed to update(); a correction is a list of actions passed to amend(). Expected values are hand-computed from §2 and §3. v1.5 (10 Oct 2026): every v1.4 block unchanged except `session.ladder`. Under programme_config_v1_5.json the ladder schedule is empty (one 51 cm box, no ladder; ui_spec_v1_3.md §13A test 19), so the cases that expected rsi_ladder now expect the template's normal reactive items: 21 Sep Day 1 holds depth_jump with 6 contacts, and 9 Nov Day 1 holds depth_jump and depth_landing. `golden_sessions` stays pinned to programme_config_v1_3.json, the config in force on 21 Sep. v1.6 (19 Oct 2026): every v1.5 block unchanged. `pinned` names the config each template-dependent block is read against: golden_sessions against programme_config_v1_3.json, session.ladder and rounds against programme_config_v1_5.json (the M2 contrast rounds they describe are gone from v1.6), every other block against programme_config_v1_6.json. Adds `swap` (A.32), `rep_override` (A.33), `first_load`, `audit_trims` (A.34), `phase_tests` (A.35), `record_only` (A.29, A.35, A.36), `templates` and `removed_slots`. Base for every new block is initial_state_v1_1.json; a `state_patch` is deep-merged into it. Expected values are hand-computed from the rules. v1.10 (12 Nov 2026): every v1.9 block unchanged except `templates` and `audit_trims`, whose main-lift items now read the heavy doubles of programme_config_v1_10.json (mode heavy_doubles; 3 doubles in Block 2 with no range, 2 in Blocks 3 and 4, 1 in the taper). `pinned.default` moves to programme_config_v1_10.json. Adds `heavy_doubles` (A.43: what is prescribed, and what the last double does to the training max) and `single_rir` (A.44: a test single read by its reps left). In both, `logs` are AnyLog objects passed to update() in order from the patched initial state; `expect.tm` is the lift's unrounded training max after the last log, to tolerance.tm. Expected values are hand-computed from A.43 and A.44. v1.11 (12 Nov 2026): every v1.10 block unchanged except `templates` (Block 2 Day 2) and `audit_trims` (first Day 2 of Block 2), which now read programme_config_v1_11.json: landmine clean and push press 2 sets per side, split squat 2 per side, seated abduction 2, row 2, overhead carry 1 per side, target 71 min (design rationale v3.8). `pinned.default` moves to programme_config_v1_11.json. v1.12 (24 Nov 2026): every v1.11 block unchanged; `pinned.default` moves to programme_config_v1_12.json. Adds `alternate_weeks` (A.46, design rationale v3.9): `prescribe` reads the main lift on B weeks (programme weeks 12 and 14, Block 2) and A weeks, with load = TM x 0.87/0.90 x 0.9722, rounded to the nearest 2.5 kg, ties down; `items` reads a session item's reps, variant, note opening and B-week flag (null means absent); `update` checks that a B-week last set is read by A.43 unchanged. Expected values hand-computed. v1.13 (14 Dec 2026): every v1.12 block unchanged except `templates` (Blocks 3 and 4 and the taper), `audit_trims` (first Day 2 of Block 3) and one `heavy_doubles.prescribe` case, which now read programme_config_v1_13.json (design rationale v3.10): on Day 1 the Spanish squat holds come last; on Day 2 the landmine clean and push press and the overhead carry are gone and a strict press, 3 sets, pairs with the row, 3 sets; target 68 min; programme weeks 16, 18, 20, 22 and 24 are B weeks, so the main lifts are triples there (A.46) and the press item is the slot landmine_strict_press (A.47); the taper's Day 2 has the explosive DB push press 2 x 3 and the strict press 2 sets in place of the clean and push press. The heavy_doubles case 'Block 3 Day 1: 2 doubles' moves from 28 Dec (now a B week) to 4 Jan (week 17), same numbers. `pinned.default` moves to programme_config_v1_13.json. `alternate_weeks` gains Block 3, Block 4 and taper cases: `prescribe` for B-week triples in Block 3, `items` for the B-week slot (expect.slot is the slot that stands in). Expected values hand-computed. v1.14 (25 Dec 2026): every v1.13 block unchanged except `templates` and `explosive`, which now read programme_config_v1_14.json (design rationale v3.12). `templates`: in programme weeks 16 to 19 the explosive DB push press is on Day 2 (3 x 3), not Day 1; the jump shrug is 2 sets; the Bulgarian split squat jump (slot bss_jump, 2 x 3 per side) follows it; the seated abduction is on Day 1 straight after the Romanian deadlift, not Day 2; target 65 min on Day 1 and 73 on Day 2 (A.48, A.50). Week 15 and Block 4 cases show the earlier layout on either side. `explosive`: the jump shrug holds its load from week 16 (A.49); a logged change is still taken; week 15 and the other carry slots step as before. `pinned.default` moves to programme_config_v1_14.json. Expected values hand-computed.",
  "barbell": [
   {
    "name": "fs_cal_up",
@@ -2548,10 +2548,10 @@
    }
   },
   {
-   "name": "Block 3 Day 1, week 16 (a B week): triples, Spanish squat holds last; the explosive DB push press has moved to Day 2",
+   "name": "Block 3 Day 1, week 16 (a B week): triples, Spanish squat holds last; the explosive DB push press has moved to Day 2, and the seated abduction has come from it, after the Romanian deadlift",
    "date": "2026-12-28",
    "day": 1,
-   "target_min": 61,
+   "target_min": 65,
    "pre": [
     "cmj"
    ],
@@ -2562,6 +2562,7 @@
     "trap_bar_jump",
     "front_squat",
     "db_rdl",
+    "seated_abduction",
     "db_pp_strength",
     "pull_up",
     "spanish_squat_iso"
@@ -2599,6 +2600,11 @@
     "db_pp_strength": {
      "sets": 2,
      "reps": 6
+    },
+    "seated_abduction": {
+     "sets": 2,
+     "reps": 8,
+     "note": "Moved here from Day 2 for weeks 16 to 19. Alternate it with the Romanian deadlift."
     }
    },
    "state_patch": {
@@ -2635,6 +2641,15 @@
     "jump_shrug": {
      "sets": 4,
      "reps": 3
+    },
+    "seated_abduction": {
+     "sets": 2,
+     "reps": 8
+    },
+    "bss": {
+     "sets": 2,
+     "reps": 8,
+     "per_side": true
     }
    },
    "state_patch": {
@@ -2653,10 +2668,10 @@
    }
   },
   {
-   "name": "Block 3 Day 2, week 16 (a B week): jump shrug 2 sets, then the split squat jump and the explosive DB push press; deadlift triples; the landmine press with the row",
+   "name": "Block 3 Day 2, week 16 (a B week): jump shrug 2 sets, then the split squat jump and the explosive DB push press; deadlift triples; the landmine press with the row; no seated abduction",
    "date": "2026-12-31",
    "day": 2,
-   "target_min": 77,
+   "target_min": 73,
    "pre": [],
    "order": [
     "warmup",
@@ -2665,7 +2680,6 @@
     "db_pp_explosive",
     "deadlift",
     "bss",
-    "seated_abduction",
     "landmine_strict_press",
     "cs_row"
    ],
@@ -2684,10 +2698,6 @@
      "sets": 2,
      "reps": 8,
      "per_side": true
-    },
-    "seated_abduction": {
-     "sets": 2,
-     "reps": 8
     },
     "landmine_strict_press": {
      "sets": 3,
@@ -2723,10 +2733,10 @@
    }
   },
   {
-   "name": "Block 3 Day 2, week 19 (an A week): the last week of the trial layout",
+   "name": "Block 3 Day 2, week 19 (an A week): the last week of the trial layout; no seated abduction",
    "date": "2027-01-21",
    "day": 2,
-   "target_min": 77,
+   "target_min": 73,
    "pre": [],
    "order": [
     "warmup",
@@ -2735,7 +2745,6 @@
     "db_pp_explosive",
     "deadlift",
     "bss",
-    "seated_abduction",
     "db_strict_press",
     "cs_row"
    ],
@@ -2752,6 +2761,11 @@
     "db_pp_explosive": {
      "sets": 3,
      "reps": 3
+    },
+    "bss": {
+     "sets": 2,
+     "reps": 8,
+     "per_side": true
     }
    },
    "state_patch": {
@@ -2770,10 +2784,10 @@
    }
   },
   {
-   "name": "Block 3 Day 1, week 19 (an A week): no explosive DB push press",
+   "name": "Block 3 Day 1, week 19 (an A week): no explosive DB push press; the seated abduction after the Romanian deadlift",
    "date": "2027-01-18",
    "day": 1,
-   "target_min": 61,
+   "target_min": 65,
    "pre": [
     "cmj"
    ],
@@ -2784,6 +2798,7 @@
     "trap_bar_jump",
     "front_squat",
     "db_rdl",
+    "seated_abduction",
     "db_pp_strength",
     "pull_up",
     "spanish_squat_iso"
@@ -2797,6 +2812,15 @@
      "mode": "heavy_doubles",
      "sets": 2,
      "reps": 2
+    },
+    "db_rdl": {
+     "sets": 2,
+     "reps": 6
+    },
+    "seated_abduction": {
+     "sets": 2,
+     "reps": 8,
+     "note": "Moved here from Day 2 for weeks 16 to 19. Alternate it with the Romanian deadlift."
     }
    },
    "state_patch": {
@@ -2832,6 +2856,81 @@
    "items": {
     "jump_shrug": {
      "sets": 4,
+     "reps": 3
+    },
+    "seated_abduction": {
+     "sets": 2,
+     "reps": 8
+    },
+    "bss": {
+     "sets": 2,
+     "reps": 8,
+     "per_side": true
+    }
+   },
+   "state_patch": {
+    "lifts": {
+     "front_squat": {
+      "last_mesocycle": "M4",
+      "last_logged": "2027-01-25",
+      "entered_on": "2027-01-25"
+     },
+     "deadlift": {
+      "last_mesocycle": "M4",
+      "last_logged": "2027-01-25",
+      "entered_on": "2027-01-25"
+     }
+    }
+   }
+  },
+  {
+   "name": "Block 4 Day 1, week 20 (a B week): the explosive DB push press is back, the Romanian deadlift alone, no seated abduction",
+   "date": "2027-01-27",
+   "day": 1,
+   "target_min": 68,
+   "pre": [
+    "cmj"
+   ],
+   "order": [
+    "warmup_glute_shoulder",
+    "depth_jump",
+    "skater_bound",
+    "trap_bar_jump",
+    "db_pp_explosive",
+    "front_squat",
+    "db_rdl",
+    "db_pp_strength",
+    "pull_up",
+    "spanish_squat_iso"
+   ],
+   "items": {
+    "depth_jump": {
+     "contacts": 12
+    },
+    "skater_bound": {
+     "sets": 2,
+     "reps": 3,
+     "per_side": true
+    },
+    "db_rdl": {
+     "sets": 2,
+     "reps": 6
+    },
+    "pull_up": {
+     "sets": 3,
+     "reps": 5
+    },
+    "db_pp_strength": {
+     "sets": 2,
+     "reps": 6
+    },
+    "front_squat": {
+     "mode": "heavy_doubles",
+     "sets": 2,
+     "reps": 3
+    },
+    "db_pp_explosive": {
+     "sets": 3,
      "reps": 3
     }
    },

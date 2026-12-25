@@ -154,7 +154,7 @@
   "double_one": "One double with 2 to 3 left. Log the reps you really had left.",
   "single": "Work up to one clean rep with 1 to 2 left, then log the weight and how many you had left. Today's doubles are worked out from it.",
   "accessory_effort": "Earlier sets with 1 to 2 left. Last set: as many clean reps as you can, up to the last one with good form.",
-  "note": "Shown on screen as written. In light_week, {sets} and {reps} are that day's light-week prescription: 3 and 4 on every normal light week, so it reads exactly as approved; on a forced two-set light day it reads 2 sets. Display only; no rule reads any of these. Engine spec A.39. v1.8: session_note_day1 and session_note_day2 replace session_note on their day; short_day1 and short_day2 are the short-session list (rationale v3.5), shown on every session except the taper. Display only. v1.9: cmj_when labels the jump test on today's and the next session; the jump test moves to the end of the warm-up (rationale v3.6). v1.10: doubles, double_one and single are the heavy-doubles and test-single words (engine A.43, A.44); accessory_effort is the effort rule for class B and C slots, whose rir_cap is now 0 (display only; rationale v3.7). v1.11: session_note_day2 changes because the Day 2 upper pair is already 2 rounds in Block 2 (rationale v3.8). Display only. v1.12: triples is the effort line on a B-week main lift (engine A.46, rationale v3.9). Display only. v1.13: running-long and short-session lines follow the cut order approved 14 Dec 2026 (rationale v3.10): upper-body pulling goes first, the presses stay. A line may also be given for one block by adding its mesocycle id (session_note_day2_M2); the interface reads that first. Blocks 1 and 2 keep their v1.12 lines this way, unchanged. Display only. v1.14: short_day2_M3 is the Block 3 short-session line, which names the light push press and the split squat jump (rationale v3.12). Display only.",
+  "note": "Shown on screen as written. In light_week, {sets} and {reps} are that day's light-week prescription: 3 and 4 on every normal light week, so it reads exactly as approved; on a forced two-set light day it reads 2 sets. Display only; no rule reads any of these. Engine spec A.39. v1.8: session_note_day1 and session_note_day2 replace session_note on their day; short_day1 and short_day2 are the short-session list (rationale v3.5), shown on every session except the taper. Display only. v1.9: cmj_when labels the jump test on today's and the next session; the jump test moves to the end of the warm-up (rationale v3.6). v1.10: doubles, double_one and single are the heavy-doubles and test-single words (engine A.43, A.44); accessory_effort is the effort rule for class B and C slots, whose rir_cap is now 0 (display only; rationale v3.7). v1.11: session_note_day2 changes because the Day 2 upper pair is already 2 rounds in Block 2 (rationale v3.8). Display only. v1.12: triples is the effort line on a B-week main lift (engine A.46, rationale v3.9). Display only. v1.13: running-long and short-session lines follow the cut order approved 14 Dec 2026 (rationale v3.10): upper-body pulling goes first, the presses stay. A line may also be given for one block by adding its mesocycle id (session_note_day2_M2); the interface reads that first. Blocks 1 and 2 keep their v1.12 lines this way, unchanged. Display only. v1.14: the four _M3 lines are Block 3's own running-long and short-session lines, which follow its weeks 16 to 19 layout: the seated abduction on Day 1 with the Romanian deadlift, and the light push press and split squat jump on Day 2 (rationale v3.12). Display only.",
   "triples": "B week, triples: earlier sets stop with 2 to 3 left; the last stops with 1 to 2 left, no rep-out this week. Log the reps you really had left; the last set moves your max.",
   "session_note_day1_M2": "Running long? First drop the upper pair to 2 rounds, then leave it out. Never cut the jumps, the front squat or the Romanian deadlift.",
   "session_note_day2_M2": "Running long? First drop the carry and row. Then swap the split squat for the hack squat. Never cut the explosive work, the deadlift or the abduction.",
@@ -164,7 +164,10 @@
   "session_note_day2_M1": "Running long? First drop the carry and row. Then swap the split squat for the hack squat. Never cut the explosive work, the deadlift or the abduction.",
   "short_day1_M1": "Only 45 to 50 minutes? Keep the jump test, drop jumps, trap-bar jumps, front squat and dumbbell Romanian deadlift. Everything else goes this time; skip it with Time as the reason.",
   "short_day2_M1": "Only 45 to 50 minutes? Keep the jump shrug and landmine clean and push press at 2 sets each, the deadlift, and the split squat with the seated abduction. The carry and row go this time; skip them with Time as the reason.",
-  "short_day2_M3": "Only 45 to 50 minutes? Keep the jump shrug, the light push press at 2 sets, the deadlift, the split squat with the seated abduction, and the strict press at 2 sets. The split squat jump and the row go this time; skip them with Time as the reason."
+  "short_day2_M3": "Only 45 to 50 minutes? Keep the jump shrug, the light push press at 2 sets, the deadlift, the split squat, and the strict press at 2 sets. The split squat jump and the row go this time; skip them with Time as the reason.",
+  "session_note_day1_M3": "Running long? First drop the pull-up to 2 sets, then leave it out. The push press never drops below 1 set. Never cut the jumps, the front squat, the Romanian deadlift or the abduction.",
+  "session_note_day2_M3": "Running long? First drop the row to 2 sets, then leave it out. Then swap the split squat for the hack squat. Never cut the jump shrug, the deadlift or the press.",
+  "short_day1_M3": "Only 45 to 50 minutes? Keep the jump test, drop jumps, trap-bar jumps, front squat, the dumbbell Romanian deadlift with the seated abduction, and 1 set of the push press. Everything else goes this time; skip it with Time as the reason."
  },
  "tissue_check": {
   "when": "session_start",
@@ -908,7 +911,7 @@
    "day1": {
     "target_min": 68,
     "target_min_by_week": {
-     "16-19": 61
+     "16-19": 65
     },
     "pre": [
      "cmj"
@@ -980,6 +983,36 @@
         "slot": "db_rdl",
         "sets": 2,
         "reps": 6,
+        "until_week": 15
+       }
+      ]
+     },
+     {
+      "superset": true,
+      "items": [
+       {
+        "slot": "db_rdl",
+        "sets": 2,
+        "reps": 6,
+        "from_week": 16,
+        "until_week": 19
+       },
+       {
+        "slot": "seated_abduction",
+        "sets": 2,
+        "from_week": 16,
+        "until_week": 19,
+        "note": "Moved here from Day 2 for weeks 16 to 19. Alternate it with the Romanian deadlift."
+       }
+      ]
+     },
+     {
+      "items": [
+       {
+        "slot": "db_rdl",
+        "sets": 2,
+        "reps": 6,
+        "from_week": 20,
         "until_week": 22
        }
       ]
@@ -1023,7 +1056,7 @@
    "day2": {
     "target_min": 68,
     "target_min_by_week": {
-     "16-19": 77
+     "16-19": 73
     },
     "blocks": [
      {
@@ -1100,11 +1133,40 @@
         "slot": "bss",
         "sets": 2,
         "per_side": true,
+        "until_week": 15
+       },
+       {
+        "slot": "seated_abduction",
+        "sets": 2,
+        "until_week": 15
+       }
+      ]
+     },
+     {
+      "items": [
+       {
+        "slot": "bss",
+        "sets": 2,
+        "per_side": true,
+        "from_week": 16,
+        "until_week": 19
+       }
+      ]
+     },
+     {
+      "superset": true,
+      "items": [
+       {
+        "slot": "bss",
+        "sets": 2,
+        "per_side": true,
+        "from_week": 20,
         "until_week": 22
        },
        {
         "slot": "seated_abduction",
-        "sets": 2
+        "sets": 2,
+        "from_week": 20
        }
       ]
      },
@@ -1412,7 +1474,7 @@
   "M3",
   "M4"
  ],
- "scope_note": "v1.1: classes D, E, F are fixed prescriptions with no engine logic. Fields such as 'sites', 'group', 'progress' on slots are descriptive only. v1.2: ladder schedule added as data (top-level 'ladder'); nothing else changed. v1.6 (19 Oct 2026): new templates for every block, with no contrast rounds anywhere; slots db_rdl and seated_abduction added; nordic, abd_iso, y_raise, pallof, hack_squat, depth_landing, rdl, abductor_hsr and rsi_ladder leave every template but stay defined so older logs replay and export; per-slot swaps and on-screen cues; slot phase_test added; top-level text, tissue_check, phase_tests, audit_trims and templates_before added; template items may carry note and reps_by_week, blocks may carry upper. Slot fields sites, group, progress, note, cue and swaps stay descriptive for the engine. v1.7: rir_step (A.40), TAPER pre_days (A.41), jump shrug cue by speed, seated abduction swap; nothing else changed. v1.8: per-day running-long notes and the short-session list (display text only); nothing else changed. v1.9: Blocks 3 and 4 Day 1 keep the DB push press strength thread at 2 sets with the pull-up; jump test at the end of the warm-up; phase-test words; nothing else changed. v1.10: Blocks 2, 3, 4 and the taper run heavy doubles (engine spec v1.11 A.43): 3 doubles in Block 2, 2 in Blocks 3 and 4, 1 in the taper, at 87% of estimated max, with the training max moving from the last double until week 22; test singles take a reps-left choice (A.44); class B and C slots carry rir_cap 0 (the last set may go to technical failure). Nothing else changed. v1.13 (14 Dec 2026, design rationale v3.10, upper-body review v1): Blocks 3 and 4 and the taper only. New slot db_strict_press (standing dumbbell strict press, class C, step after one session at 8 because it is seen every second week). Day 2: the landmine clean and push press and the overhead carry leave the plan (slots stay defined); a strict press, 3 sets, is paired with the row 3 sets; on B weeks (16, 18, 20, 22, 24) the press is a one-arm landmine press with no leg drive, a new slot landmine_strict_press with its own record (alternate.slot, engine A.47) that also steps after one session; the Block 1 landmine_press slot is unchanged. B weeks continue in Blocks 3 and 4: main lifts as triples (A.46), neutral-grip pull-up, split-stance cable row as a swap. Day 1: the Spanish squat holds move to the end of the session. Taper Day 2: strict press 2 sets and the explosive DB push press 2 x 3 replace the clean and push press. Running-long and short-session words follow the cut order approved on 14 Dec. Block 1 and Block 2 templates unchanged. v1.14 (25 Dec 2026, design rationale v3.12): programme weeks 16 to 19 (the rest of Block 3) only. Day 1: the explosive DB push press leaves (it returns in week 20). Day 2: the jump shrug is 2 sets; a new fixed slot bss_jump (Bulgarian split squat jump, bodyweight, 2 x 3 per side) and the explosive DB push press 3 x 3 follow it. Template items may carry from_week (engine A.48). The jump shrug carries hold_from_week 16: no upward step from that week (A.49). A session template may carry target_min_by_week (A.50, display only): Day 1 about 61 min and Day 2 about 77 min in weeks 16 to 19. Week 15, Block 4, the taper, Blocks 1 and 2 and every other slot and rule are unchanged.",
+ "scope_note": "v1.1: classes D, E, F are fixed prescriptions with no engine logic. Fields such as 'sites', 'group', 'progress' on slots are descriptive only. v1.2: ladder schedule added as data (top-level 'ladder'); nothing else changed. v1.6 (19 Oct 2026): new templates for every block, with no contrast rounds anywhere; slots db_rdl and seated_abduction added; nordic, abd_iso, y_raise, pallof, hack_squat, depth_landing, rdl, abductor_hsr and rsi_ladder leave every template but stay defined so older logs replay and export; per-slot swaps and on-screen cues; slot phase_test added; top-level text, tissue_check, phase_tests, audit_trims and templates_before added; template items may carry note and reps_by_week, blocks may carry upper. Slot fields sites, group, progress, note, cue and swaps stay descriptive for the engine. v1.7: rir_step (A.40), TAPER pre_days (A.41), jump shrug cue by speed, seated abduction swap; nothing else changed. v1.8: per-day running-long notes and the short-session list (display text only); nothing else changed. v1.9: Blocks 3 and 4 Day 1 keep the DB push press strength thread at 2 sets with the pull-up; jump test at the end of the warm-up; phase-test words; nothing else changed. v1.10: Blocks 2, 3, 4 and the taper run heavy doubles (engine spec v1.11 A.43): 3 doubles in Block 2, 2 in Blocks 3 and 4, 1 in the taper, at 87% of estimated max, with the training max moving from the last double until week 22; test singles take a reps-left choice (A.44); class B and C slots carry rir_cap 0 (the last set may go to technical failure). Nothing else changed. v1.13 (14 Dec 2026, design rationale v3.10, upper-body review v1): Blocks 3 and 4 and the taper only. New slot db_strict_press (standing dumbbell strict press, class C, step after one session at 8 because it is seen every second week). Day 2: the landmine clean and push press and the overhead carry leave the plan (slots stay defined); a strict press, 3 sets, is paired with the row 3 sets; on B weeks (16, 18, 20, 22, 24) the press is a one-arm landmine press with no leg drive, a new slot landmine_strict_press with its own record (alternate.slot, engine A.47) that also steps after one session; the Block 1 landmine_press slot is unchanged. B weeks continue in Blocks 3 and 4: main lifts as triples (A.46), neutral-grip pull-up, split-stance cable row as a swap. Day 1: the Spanish squat holds move to the end of the session. Taper Day 2: strict press 2 sets and the explosive DB push press 2 x 3 replace the clean and push press. Running-long and short-session words follow the cut order approved on 14 Dec. Block 1 and Block 2 templates unchanged. v1.14 (25 Dec 2026, design rationale v3.12): programme weeks 16 to 19 (the rest of Block 3) only. Day 1: the explosive DB push press leaves (it returns in week 20). Day 2: the jump shrug is 2 sets; a new fixed slot bss_jump (Bulgarian split squat jump, bodyweight, 2 x 3 per side) and the explosive DB push press 3 x 3 follow it. The seated hip abduction moves from Day 2 to Day 1, 2 sets, as a superset with the dumbbell Romanian deadlift straight after the front squat; the split squat stands alone on Day 2. Template items may carry from_week (engine A.48). The jump shrug carries hold_from_week 16: no upward step from that week (A.49). A session template may carry target_min_by_week (A.50, display only): Day 1 about 65 min and Day 2 about 73 min in weeks 16 to 19. Block 3 has its own running-long and short-session lines. The sessions of week 15, Block 4, the taper and Blocks 1 and 2, and every other slot and rule, are unchanged.",
  "rir_step": {
   "min_rir": 4,
   "from": "2026-11-07",

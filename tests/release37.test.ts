@@ -155,8 +155,8 @@ describe('the rest of the approved changes', () => {
     const upper = s.blocks.find((b) => b.upper)!;
     expect(upper.superset).toBe(true);
     expect(upper.items.map((i) => (i.kind === 'slot' ? [i.slot, i.template.sets] : i.name))).toEqual([['db_strict_press', 3], ['cs_row', 3]]);
-    // config v1.14 (rationale v3.12): weeks 16 to 19 read about 77 min on Day 2; week 15 and Block 4 keep 68.
-    expect(s.target_min).toBe(77);
+    // config v1.14 (rationale v3.12): weeks 16 to 19 read about 73 min on Day 2; week 15 and Block 4 keep 68.
+    expect(s.target_min).toBe(73);
     expect(session(patched(), '2026-12-25', 2).target_min).toBe(68);
     expect(session(patched(), '2027-02-04', 2).target_min).toBe(68);
   });

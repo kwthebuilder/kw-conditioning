@@ -135,8 +135,8 @@ describe('interface lines (ui_spec_v1_4.md)', () => {
       ['2026-11-19', 2, 'about 71 min, 80 max'], // config v1.11: Block 2 Day 2 rebuilt to fit (rationale v3.8)
       ['2026-12-23', 1, 'about 68 min, 80 max'], // config v1.9: the push press stays in Blocks 3 and 4
       ['2026-12-24', 2, 'about 68 min, 80 max'], // config v1.13: strict press with the row (rationale v3.10)
-      ['2026-12-28', 1, 'about 61 min, 80 max'], // config v1.14: weeks 16 to 19, the light push press moves to Day 2 (rationale v3.12)
-      ['2026-12-31', 2, 'about 77 min, 80 max'], // config v1.14: weeks 16 to 19, split squat jump and light push press on Day 2
+      ['2026-12-28', 1, 'about 65 min, 80 max'], // config v1.14: weeks 16 to 19, the light push press moves to Day 2 and the seated abduction comes to Day 1 (rationale v3.12)
+      ['2026-12-31', 2, 'about 73 min, 80 max'], // config v1.14: weeks 16 to 19, split squat jump and light push press on Day 2, no abduction
       ['2027-02-01', 1, 'about 68 min, 80 max'], // Block 4: as before
       ['2027-02-04', 2, 'about 68 min, 80 max'],
       ['2027-03-04', 1, 'about 40 min, 80 max'],

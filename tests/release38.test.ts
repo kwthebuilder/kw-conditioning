@@ -3,7 +3,8 @@
  * rationale v3.12): the rest of Block 3, programme weeks 16 to 19.
  * Day 1 loses the explosive DB push press; Day 2 runs the jump shrug at
  * 2 sets, then the Bulgarian split squat jump (a new fixed slot) and the
- * explosive DB push press. The jump shrug holds its load from week 16.
+ * explosive DB push press. The seated abduction moves from Day 2 to Day 1,
+ * paired with the Romanian deadlift. The jump shrug holds its load from week 16.
  * Week 15, Block 4, the taper and Blocks 1 and 2 are untouched.
  * Synthetic data only. Vectors: engine_test_vectors_v1_14.json
  * `templates`, `explosive`.
@@ -13,7 +14,7 @@ import v113 from '../spec/programme_config_v1_13.json';
 import { INITIAL_STATE, PROGRAMME_CONFIG as cfg } from '../src/config/load';
 import type { ProgrammeConfig, State } from '../src/config/types';
 import { parseProgrammeConfig } from '../src/config/validate';
-import { prescribe, replay, update } from '../src/engine';
+import { planSnapshot, prescribe, replay, update } from '../src/engine';
 import type { AnyLog, ExplosiveOutcome, Session, SessionSlotItem } from '../src/engine';
 import { dayFor } from '../src/ui/model';
 import { ATHLETE_SHAPED_LOGS } from './fixtures/athleteShaped';
@@ -87,19 +88,62 @@ describe('weeks 16 to 19: the explosive work on each day (A.48)', () => {
     expect(day1Block4).toMatchObject({ kind: 'explosive', load: 14 });
   });
 
-  it('minutes: about 61 on Day 1 and about 77 on Day 2 in weeks 16 to 19; 68 in week 15 and in Block 4 (A.50)', () => {
+  it('minutes: about 65 on Day 1 and about 73 on Day 2 in weeks 16 to 19; 68 in week 15 and in Block 4 (A.50)', () => {
     for (const [date, day, min] of [
       ['2026-12-23', 1, 68], ['2026-12-25', 2, 68],
-      ['2026-12-28', 1, 61], ['2026-12-31', 2, 77], ['2027-01-24', 1, 61], ['2027-01-24', 2, 77],
+      ['2026-12-28', 1, 65], ['2026-12-31', 2, 73], ['2027-01-24', 1, 65], ['2027-01-24', 2, 73],
       ['2027-01-25', 1, 68], ['2027-01-28', 2, 68], ['2027-02-25', 2, 68],
     ] as const) expect(session(INITIAL_STATE, date, day).target_min, `${date} day ${day}`).toBe(min);
     expect(cfg.budget_min.normal).toBe(80);
   });
 
-  it('the Block 3 short-session line names the new items; the other lines are as they were', () => {
-    expect(cfg.text!.short_day2_M3).toBe('Only 45 to 50 minutes? Keep the jump shrug, the light push press at 2 sets, the deadlift, the split squat with the seated abduction, and the strict press at 2 sets. The split squat jump and the row go this time; skip them with Time as the reason.');
+  it('the seated abduction pairs with the Romanian deadlift on Day 1; the split squat stands alone on Day 2', () => {
+    const shape = (date: string, day: 1 | 2): unknown[] => session(INITIAL_STATE, date, day).blocks.map((b) => [b.items.map((i) => (i.kind === 'slot' ? i.slot : i.name)), b.superset ?? false]);
+    for (const date of ['2026-12-28', '2027-01-04', '2027-01-24']) {
+      const d1 = shape(date, 1);
+      expect(d1.slice(-4), date).toEqual([[['front_squat'], false], [['db_rdl', 'seated_abduction'], true], [['db_pp_strength', 'pull_up'], true], [['spanish_squat_iso'], false]]);
+      const s1 = session(INITIAL_STATE, date, 1);
+      expect(itemOf(s1, 'db_rdl').template).toMatchObject({ sets: 2, reps: 6 });
+      expect(itemOf(s1, 'seated_abduction').template).toEqual({ sets: 2, note: 'Moved here from Day 2 for weeks 16 to 19. Alternate it with the Romanian deadlift.' });
+      expect(itemOf(s1, 'seated_abduction').prescription).toMatchObject({ kind: 'slot', reps: 8 });
+      const d2 = shape(date, 2);
+      expect(d2.slice(-3, -1), date).toEqual([[['deadlift'], false], [['bss'], false]]);
+      expect(itemOf(session(INITIAL_STATE, date, 2), 'bss').template).toMatchObject({ sets: 2, per_side: true });
+      expect(ids(session(INITIAL_STATE, date, 2))).not.toContain('seated_abduction');
+    }
+    for (const date of ['2026-12-23', '2027-01-25', '2027-02-08']) {
+      expect(shape(date, 1), date).toContainEqual([['db_rdl'], false]);
+      expect(shape(date, 2), date).toContainEqual([['bss', 'seated_abduction'], true]);
+    }
+  });
+
+  it('the saved plan carries the new pairing, and the abduction keeps one record across the move', () => {
+    const plan = planSnapshot(session(INITIAL_STATE, '2026-12-28', 1), cfg);
+    const rdl = plan.items.find((i) => i.slot === 'db_rdl')!;
+    const abd = plan.items.find((i) => i.slot === 'seated_abduction')!;
+    expect([rdl.superset, abd.superset, abd.block]).toEqual([true, true, rdl.block]);
+    expect(planSnapshot(session(INITIAL_STATE, '2026-12-31', 2), cfg).items.find((i) => i.slot === 'bss')!.superset).toBeUndefined();
+    const s1 = update(INITIAL_STATE, { kind: 'slot', slot: 'seated_abduction', date: '2026-12-22', load: 50, sets_done: 2, last_set: { reps: 9, rir: 1 } } as AnyLog, cfg).state;
+    for (const [date, day] of [['2026-12-28', 1], ['2027-01-28', 2]] as const) expect(itemOf(session(s1, date, day), 'seated_abduction').prescription, date).toMatchObject({ load: 50 });
+  });
+
+  it('if a lift opens the block in these weeks, the test-single trims still find their items (A.34)', () => {
+    const s = structuredClone(INITIAL_STATE);
+    for (const l of ['front_squat', 'deadlift'] as const) Object.assign(s.lifts[l], { last_mesocycle: 'M2', last_logged: '2026-12-15', entered_on: '2026-11-09' });
+    const d1 = session(s, '2026-12-28', 1);
+    expect(d1.audit_trims).toBeTruthy();
+    expect(['db_rdl', 'seated_abduction', 'db_pp_strength', 'pull_up'].map((x) => itemOf(d1, x).template.sets)).toEqual([2, 2, 2, 2]);
+    const d2 = session(s, '2026-12-31', 2);
+    expect(['bss', 'landmine_strict_press', 'cs_row'].map((x) => itemOf(d2, x).template.sets)).toEqual([2, 2, 2]);
+  });
+
+  it('Block 3 has its own running-long and short-session lines; the other lines are as they were', () => {
+    expect(cfg.text!.session_note_day1_M3).toBe('Running long? First drop the pull-up to 2 sets, then leave it out. The push press never drops below 1 set. Never cut the jumps, the front squat, the Romanian deadlift or the abduction.');
+    expect(cfg.text!.session_note_day2_M3).toBe('Running long? First drop the row to 2 sets, then leave it out. Then swap the split squat for the hack squat. Never cut the jump shrug, the deadlift or the press.');
+    expect(cfg.text!.short_day1_M3).toBe('Only 45 to 50 minutes? Keep the jump test, drop jumps, trap-bar jumps, front squat, the dumbbell Romanian deadlift with the seated abduction, and 1 set of the push press. Everything else goes this time; skip it with Time as the reason.');
+    expect(cfg.text!.short_day2_M3).toBe('Only 45 to 50 minutes? Keep the jump shrug, the light push press at 2 sets, the deadlift, the split squat, and the strict press at 2 sets. The split squat jump and the row go this time; skip them with Time as the reason.');
     for (const [k, v] of Object.entries(old.text!)) if (k !== 'note') expect(cfg.text![k], k).toBe(v);
-    expect(Object.keys(cfg.text!).filter((k) => !(k in old.text!))).toEqual(['short_day2_M3']);
+    expect(Object.keys(cfg.text!).filter((k) => !(k in old.text!)).sort()).toEqual(['session_note_day1_M3', 'session_note_day2_M3', 'short_day1_M3', 'short_day2_M3']);
   });
 });
 
@@ -167,11 +211,21 @@ describe('which day a logged item belongs to, when only that item was logged (A.
     expect(dayOf('bss_jump', '2026-12-31')).toBe(2);
   });
 
+  it('the seated abduction reads as Day 2 in week 15 and Block 4, and Day 1 in weeks 16 to 19', () => {
+    expect(dayOf('seated_abduction', '2026-12-25')).toBe(2);
+    expect(dayOf('seated_abduction', '2026-12-28')).toBe(1);
+    expect(dayOf('seated_abduction', '2027-01-24')).toBe(1);
+    expect(dayOf('seated_abduction', '2027-01-28')).toBe(2);
+    expect(dayOf('seated_abduction', '2027-02-18')).toBe(2);
+    expect(dayOf('db_rdl', '2026-12-28')).toBe(1);
+    expect(dayOf('bss', '2026-12-31')).toBe(2);
+  });
+
   it('every other slot reads as it did under config v1.13, on every week', () => {
     for (const date of dates('2026-09-14', '2027-03-07').filter((_, i) => i % 7 === 0)) {
       const held = date >= '2026-12-28' && date <= '2027-01-24';
       for (const slot of Object.keys(old.slots)) {
-        if (slot === 'db_pp_explosive' && held) continue;
+        if ((slot === 'db_pp_explosive' || slot === 'seated_abduction') && held) continue;
         expect(dayOf(slot, date), `${slot} ${date}`).toBe(dayOf(slot, date, old));
       }
     }
@@ -215,7 +269,8 @@ describe('config v1.14 changes nothing else (rationale v3.12)', () => {
         const now = session(logged, date, day);
         const was = session(logged, date, day, old);
         expect(now.target_min, date).toBe(was.target_min);
-        expect(slotsOf(now).map((i) => [i.slot, i.template]), `${date} day ${day}`).toEqual(slotsOf(was).map((i) => [i.slot, i.template]));
+        const shape = (x: Session): unknown[] => x.blocks.map((b) => ({ ...b, items: b.items.map((i) => (i.kind === 'slot' ? [i.slot, i.template] : i.name)) }));
+        expect(shape(now), `${date} day ${day}`).toEqual(shape(was));
         for (const i of slotsOf(now)) if (i.slot !== 'jump_shrug') expect(i.prescription, `${date} ${i.slot}`).toEqual(itemOf(was, i.slot).prescription);
       }
     }
@@ -232,10 +287,25 @@ describe('config v1.14 changes nothing else (rationale v3.12)', () => {
       if (id === 'jump_shrug') expect({ ...a.slots[id], progress: undefined, hold_from_week: undefined }).toEqual({ ...(slot as object), progress: undefined });
       else expect(a.slots[id], id).toEqual(slot);
     }
-    // Days 1 and 2 of Blocks 3 and 4 outside the explosive block are untouched.
+    // Blocks 3 and 4: outside the explosive block (1) and the hip block (3), now one copy per week window, nothing is touched.
     for (const d of ['day1', 'day2']) {
-      expect(a.templates.M34[d].blocks.filter((_: unknown, i: number) => i !== 1), d).toEqual(b.templates.M34[d].blocks.filter((_: unknown, i: number) => i !== 1));
+      const was = b.templates.M34[d].blocks as unknown[];
+      const now = a.templates.M34[d].blocks as { items: { slot: string }[] }[];
+      expect(now, d).toHaveLength(was.length + 2);
+      expect([now[0], now[2], ...now.slice(6)], d).toEqual([was[0], was[2], ...was.slice(4)]);
+      const hip = d === 'day1' ? [['db_rdl'], ['db_rdl', 'seated_abduction'], ['db_rdl']] : [['bss', 'seated_abduction'], ['bss'], ['bss', 'seated_abduction']];
+      expect(now.slice(3, 6).map((x) => x.items.map((i) => i.slot)), d).toEqual(hip);
       expect(a.templates.M34[d].target_min, d).toBe(b.templates.M34[d].target_min);
+    }
+  });
+
+  it('in weeks 16 to 19 everything but the explosive items and the abduction is as under config v1.13', () => {
+    const moved = new Set(['jump_shrug', 'bss_jump', 'db_pp_explosive', 'seated_abduction']);
+    for (const date of dates('2026-12-28', '2027-01-24')) {
+      for (const day of [1, 2] as const) {
+        const rest = (c: ProgrammeConfig): SessionSlotItem[] => slotsOf(session(INITIAL_STATE, date, day, c)).filter((i) => !moved.has(i.slot));
+        expect(rest(cfg), `${date} day ${day}`).toEqual(rest(old));
+      }
     }
   });
 
