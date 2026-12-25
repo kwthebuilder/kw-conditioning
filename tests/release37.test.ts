@@ -169,7 +169,7 @@ describe('the rest of the approved changes', () => {
     expect(text.short_day2).not.toMatch(/landmine clean|carry/);
     // Blocks 1 and 2 keep their own v1.12 lines (ui §36).
     const old = parseProgrammeConfig(v112 as unknown).text!;
-    for (const m of ['M1', 'M2']) for (const k of ['session_note_day1', 'session_note_day2', 'short_day1', 'short_day2']) expect(text[`${k}_${m}`], `${k}_${m}`).toBe(old[k]);
+    for (const m of ['M1', 'M2']) for (const k of ['session_note_day1', 'session_note_day2', 'short_day1', 'short_day2']) expect(text[`${k}_${m}`], `${k}_${m}`).toBe(old[k]!.replace(/skip (it|them) with Time as the reason\./, 'skip $1 and pick Out of time.') /* config v1.15 names the button */);
   });
 
   it('a B-week landmine press cannot be named on a main lift or across slot classes', () => {

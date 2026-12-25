@@ -1,11 +1,14 @@
 /**
  * Shared steps for the phone-screen smoke tests. Synthetic data only:
  * either the initial state, or e2e/fixtures/athlete-shaped.json (a log
- * shaped like the athlete's, with invented numbers).
+ * shaped like the athlete's, with invented numbers), or
+ * e2e/fixtures/three-blocks.json (fourteen weeks, invented).
  */
 import { expect, type Locator, type Page } from '@playwright/test';
 import athleteShaped from './fixtures/athlete-shaped.json' with { type: 'json' };
+import threeBlocks from './fixtures/three-blocks.json' with { type: 'json' };
 
+export const THREE_BLOCKS = JSON.stringify(threeBlocks);
 export const ATHLETE_SHAPED = JSON.stringify(athleteShaped);
 
 /** Open the app at a fixed time, optionally with a stored state (set once, so reloads keep what the test logged). */
@@ -17,24 +20,34 @@ export async function open(page: Page, at: string, state?: string): Promise<void
     }, state);
   }
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Acro S&C' })).toBeVisible();
+  await expect(page.locator('.today-date')).toBeVisible();
 }
 
 /** Move the clock and open the app again, as the athlete would the next day. */
 export async function reopenAt(page: Page, at: string): Promise<void> {
   await page.clock.setSystemTime(new Date(at));
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Acro S&C' })).toBeVisible();
+  await expect(page.locator('.today-date')).toBeVisible();
 }
 
 export function item(page: Page, name: string): Locator {
   return page.locator('.item', { has: page.getByRole('heading', { name, exact: true }) }).first();
 }
 
-/** Release 2: later blocks are "Up next" cards until opened. */
-export async function openBlock(page: Page, name: string): Promise<void> {
-  const card = page.locator('.next-card', { hasText: name });
-  if (await card.count()) await card.first().click();
+/** Go to one of the three tabs (ui_spec_v1_12.md §38). */
+export async function tab(page: Page, name: 'Today' | 'History' | 'Plan'): Promise<void> {
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name, exact: true }).click();
+}
+
+/** A closed line of the session list, by its text. */
+export function line(page: Page, text: string): Locator {
+  return page.locator('.item.closed', { hasText: text });
+}
+
+/** The first exercise whose line has this text, opened if it is closed (one is open at a time; a superset opens as its pair). */
+export async function openItem(page: Page, text: string): Promise<void> {
+  const closed = page.locator('.item.closed.todo', { hasText: text });
+  if (await closed.count()) await closed.first().getByRole('heading').getByRole('button').click();
 }
 
 export async function more(scope: Locator, label: string, times: number): Promise<void> {
@@ -69,7 +82,7 @@ export async function logJumpTest(page: Page, cm = '45'): Promise<void> {
 
 /** Skip the first unlogged item in the open block, with no reason. */
 export async function skipNext(page: Page): Promise<void> {
-  const it = page.locator('.card.focus .item:not(.done-item)').first();
+  const it = page.locator('.item.is-open:not(.done-item)').first();
   await it.getByRole('button', { name: 'Skip', exact: true }).click();
   await it.getByRole('button', { name: 'No reason' }).click();
 }

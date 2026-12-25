@@ -6,7 +6,7 @@
  */
 import { INITIAL_STATE, PROGRAMME_CONFIG } from '../config/load';
 import type { IsoDate, LiftId, State } from '../config/types';
-import { amend, AmendError, defaultDay, planSnapshot, prescribe, roundLoad, sameTarget, update } from '../engine';
+import { amend, AmendError, defaultDay, isCarrySlot, planSnapshot, prescribe, roundLoad, sameTarget, slotOfLog, update } from '../engine';
 import type { AnyLog, BarbellOutcome, CorrectionAction, CorrectionLog, ReplayStep, SessionDay } from '../engine';
 import { exportMarkdown, importMarkdown, localStorageStore, memoryStore, type Store } from '../storage';
 import { checkRepo, pullLatest, pushExport, SyncError, type SyncSettings } from '../storage/sync';
@@ -17,15 +17,17 @@ import {
   addDays,
   buildHistory,
   clockText,
+  clockTime,
   didText,
   displayName,
   isOpen,
   kg,
+  LONGEST_CLOCK_MIN,
   lastSessionOfDay,
   minutesSince,
-  nextFor,
   openSession,
   outcomeLine,
+  planLiftText,
   plannedText,
   prettyDate,
   recordOf,
@@ -126,6 +128,8 @@ const app: App = {
   screen: { kind: 'today' },
   carry: pref(CARRY_KEY),
   startToday: false,
+  historyView: 'sessions',
+  restReason: undefined,
   showEarlier: false,
   ticks: loadTicks(),
   focus: null,
@@ -207,16 +211,23 @@ function nextDay(): SessionDay {
   return app.day ?? recallDay(app.today) ?? defaultDay(app.state);
 }
 
+/** Minutes since a session's first log. */
+function openMinutes(g: SessionGroup | undefined): number {
+  const start = g?.start?.item.log;
+  const at = start && start.kind === 'session_start' && start.at ? Date.parse(start.at) : NaN;
+  return Number.isFinite(at) ? (Date.now() - at) / 60_000 : 0;
+}
+
 function computeLive(): { todayState: TodayState; live: LiveView } {
   const g = liveGroup();
   if (g) {
     const day = g.day ?? 1;
-    return { todayState: 'live', live: { date: g.date, day, session: prescribe(app.state, cfg, g.date, day), group: g, steps: g.steps, carried: g.date !== app.today, key: sessionKey(g.date, g) } };
+    return { todayState: 'live', live: { date: g.date, day, session: prescribe(app.state, cfg, g.date, day), group: g, steps: g.steps, carried: g.date !== app.today, stale: openMinutes(g) > LONGEST_CLOCK_MIN, key: sessionKey(g.date, g) } };
   }
   const blocked = unfinishedGroup() !== undefined;
   const done = !blocked && doneTodayGroup() !== undefined && !app.startToday;
   const day = done ? defaultDay(app.state) : nextDay();
-  const live: LiveView = { date: app.today, day, session: prescribe(app.state, cfg, app.today, day), steps: [], carried: false, key: sessionKey(app.today) };
+  const live: LiveView = { date: app.today, day, session: prescribe(app.state, cfg, app.today, day), steps: [], carried: false, stale: false, key: sessionKey(app.today) };
   return { todayState: blocked ? 'blocked' : done ? 'done' : 'next', live };
 }
 
@@ -245,6 +256,11 @@ function ensureBox(): void {
   }
 }
 
+/** ui §40: the strip above the tabs, for the rest clock and Undo. */
+const dock = document.createElement('div');
+dock.className = 'dock';
+document.body.append(dock);
+
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 function showToast(text: string, undo?: () => void): void {
   document.querySelector('.toast')?.remove();
@@ -266,7 +282,8 @@ function showToast(text: string, undo?: () => void): void {
     });
     el.append(b);
   }
-  document.body.append(el);
+  // ui §40: in the strip above the tabs, never over the form.
+  dock.prepend(el);
   toastTimer = setTimeout(() => el.remove(), 10_000);
 }
 
@@ -279,6 +296,7 @@ function logLive(logs: AnyLog[], label: string): void {
   const prev = app.state;
   const prevStart = app.startToday;
   const prevDay = app.day;
+  const prevFocus = app.focus;
   const { todayState, live } = computeLive();
   if (todayState !== 'live' && todayState !== 'next') return;
   let s = app.state;
@@ -299,7 +317,9 @@ function logLive(logs: AnyLog[], label: string): void {
   app.swapOpen = null;
   app.zeroAsk = null;
   app.setsAsk = null;
-  app.focus = null;
+  // ui §38: the list carries on from what was just logged.
+  const slot = logs.map(slotOfLog).find((x) => x !== undefined);
+  app.focus = slot !== undefined ? { key: live.key, after: slot } : null;
   app.startToday = false;
   // The session's day is fixed by its start; a later session today offers the rotation's day again.
   if (!live.group) {
@@ -308,14 +328,22 @@ function logLive(logs: AnyLog[], label: string): void {
   }
   setState(s);
   render();
+  showNext();
   showToast(`Logged: ${label}`, () => {
     setState(prev);
     app.startToday = prevStart;
+    app.focus = prevFocus;
     app.day = prevDay;
     rememberDay(app.today, prevDay);
     render();
     showToast('Undone');
   });
+}
+
+/** ui §38: after a log, the open exercise (or Finish) comes to the top of the screen. */
+function showNext(): void {
+  if (app.screen.kind !== 'today') return;
+  (document.querySelector('.run-sheet .item.is-open:not(.done-item)') ?? document.querySelector('.finish-block'))?.scrollIntoView({ block: 'start' });
 }
 
 let pendingCorrection: { correction: CorrectionLog } | null = null;
@@ -369,15 +397,15 @@ function saveCorrection(note: string): void {
     app.sheet = null;
     for (const k of [...app.open]) if (k.startsWith('edit|') || k.startsWith('change|')) app.open.delete(k);
     setState(r.state);
-    // Back to the record after an edit, unless the session was removed; to Today after adding a session.
+    // Back to the record after an edit; to History when the session was removed or a missed one was added.
     const sc = app.screen;
-    if (sc.kind === 'edit') app.screen = findSession(sc.id) ? { kind: 'record', id: sc.id } : { kind: 'today' };
-    else if (sc.kind === 'add') app.screen = { kind: 'today' };
+    if (sc.kind === 'edit') app.screen = findSession(sc.id) ? { kind: 'record', id: sc.id, from: sc.from } : { kind: 'history' };
+    else if (sc.kind === 'add') app.screen = { kind: 'history' };
     render();
     window.scrollTo({ top: 0 });
-    showToast('Correction saved', () => {
+    showToast('Changes saved', () => {
       setState(prev);
-      app.screen = prevScreen.kind === 'edit' ? { kind: 'record', id: prevScreen.id } : app.screen;
+      app.screen = prevScreen.kind === 'edit' ? { kind: 'record', id: prevScreen.id, from: prevScreen.from } : app.screen;
       render();
       showToast('Undone');
     });
@@ -434,6 +462,14 @@ function currentDrafts(): Draft[] {
 // render
 // ---------------------------------------------------------------------
 
+/** Move to a screen, from its top. */
+function goTo(screen: Screen): void {
+  app.screen = screen;
+  app.banner = null;
+  render();
+  window.scrollTo({ top: 0 });
+}
+
 function render(): void {
   const h = history();
   const groups = sessions();
@@ -444,8 +480,8 @@ function render(): void {
   const sc = app.screen;
   if (sc.kind === 'record' || sc.kind === 'edit') {
     const g = findSession(sc.id);
-    if (g) record = { group: g, view: recordOfGroup(g), open: isOpen(g, app.today) };
-    else app.screen = { kind: 'today' };
+    if (g) record = { group: g, view: recordOfGroup(g), open: isOpen(g, app.today), from: sc.from };
+    else app.screen = { kind: 'history' };
   }
   const add = app.screen.kind === 'add' ? addView(app.screen) : undefined;
   // §20 (ui_spec_v1_4): the tendon question is asked at the start of every session, not the morning after.
@@ -482,22 +518,25 @@ function render(): void {
       pendingCorrection = null;
       render();
     },
-    openRecord: (id) => {
-      app.screen = { kind: 'record', id };
-      app.banner = null;
-      render();
-      window.scrollTo({ top: 0 });
+    go: (tab) => goTo({ kind: tab }),
+    setHistoryView: (v) => {
+      app.historyView = v;
+      goTo({ kind: 'history' });
     },
-    goToday: () => {
-      app.screen = { kind: 'today' };
-      app.banner = null;
-      render();
-      window.scrollTo({ top: 0 });
+    openLift: (slot) => {
+      const back = app.screen;
+      goTo({ kind: 'lift', slot, back });
+    },
+    openRecord: (id) => goTo({ kind: 'record', id, from: app.screen.kind === 'today' ? 'today' : app.screen.kind === 'record' ? app.screen.from : 'history' }),
+    back: () => {
+      const s = app.screen;
+      if (s.kind === 'lift') goTo(s.back);
+      else if (s.kind === 'record') goTo({ kind: s.from });
     },
     startEdit: () => {
       const s = app.screen;
       if (s.kind !== 'record') return;
-      app.screen = { kind: 'edit', id: s.id, drafts: [] };
+      app.screen = { kind: 'edit', id: s.id, from: s.from, drafts: [] };
       render();
     },
     cancelEdit: () => {
@@ -505,7 +544,7 @@ function render(): void {
       if (s.kind !== 'edit') return;
       if (s.drafts.length && !window.confirm('Discard the changes you have not saved?')) return;
       for (const k of [...app.open]) if (k.startsWith('edit|')) app.open.delete(k);
-      app.screen = { kind: 'record', id: s.id };
+      app.screen = { kind: 'record', id: s.id, from: s.from };
       render();
     },
     setDraft: (d) => {
@@ -514,6 +553,31 @@ function render(): void {
     },
     dropDraft: (slot) => {
       setDrafts(currentDrafts().filter((x) => x.slot !== slot));
+      render();
+    },
+    skipLeftInEdit: () => {
+      const s = app.screen;
+      const drafts = currentDrafts();
+      let slots: string[] = [];
+      let date: IsoDate | undefined;
+      if (s.kind === 'edit') {
+        const g = findSession(s.id);
+        if (!g) return;
+        date = g.date;
+        slots = recordOfGroup(g).rows.filter((r) => r.status === 'not_logged').map((r) => r.item.slot);
+      } else if (s.kind === 'add') {
+        const plan = addView(s).plan;
+        if (!plan) return;
+        date = s.date;
+        slots = [...(plan.pre.includes('cmj') ? ['cmj'] : []), ...plan.items.map((i) => i.slot)];
+      }
+      if (date === undefined) return;
+      const on = date;
+      const more = slots.filter((slot) => !drafts.some((d) => d.slot === slot)).map((slot): Draft => {
+        const entry: AnyLog = { kind: 'skip', slot, date: on };
+        return { slot, actions: [{ op: 'insert', entry }], after: entry };
+      });
+      setDrafts([...drafts, ...more]);
       render();
     },
     removeSession: () => {
@@ -528,7 +592,7 @@ function render(): void {
       const g = s.kind === 'edit' ? findSession(s.id) : undefined;
       if (s.kind !== 'edit' || !g) return;
       if (!s.drafts.length) {
-        app.banner = 'No changes yet. Use Change, Remove, Add or Skip on an item first.';
+        app.banner = 'No changes yet. Change, add or skip something first.';
         render();
         return;
       }
@@ -568,7 +632,7 @@ function render(): void {
       window.scrollTo({ top: 0 });
     },
     addToExisting: (id) => {
-      app.screen = { kind: 'edit', id, drafts: [] };
+      app.screen = { kind: 'edit', id, from: 'history', drafts: [] };
       render();
       window.scrollTo({ top: 0 });
     },
@@ -588,7 +652,7 @@ function render(): void {
       const s = app.screen;
       if (s.kind === 'add' && s.drafts.length && !window.confirm('Discard what you have entered?')) return;
       for (const k of [...app.open]) if (k.startsWith('edit|')) app.open.delete(k);
-      app.screen = { kind: 'today' };
+      app.screen = { kind: 'history' };
       app.banner = null;
       render();
     },
@@ -598,7 +662,7 @@ function render(): void {
       const v = addView(s);
       if (!v.plan) return;
       if (!s.drafts.length) {
-        app.banner = 'Nothing entered yet. Use Add or Skip on an item first.';
+        app.banner = 'Nothing entered yet. Add or skip something first.';
         render();
         return;
       }
@@ -647,20 +711,40 @@ function render(): void {
       }
       render();
     },
-    skipRest: (slots) => {
+    skipRest: (slots, reason) => {
       const g = app.sheet?.kind === 'finish' ? findSession(app.sheet.id) : undefined;
       if (!g) return;
       let s = app.state;
       try {
-        for (const slot of slots) s = update(s, { kind: 'skip', slot, date: g.date }, cfg).state;
+        for (const slot of slots) s = update(s, { kind: 'skip', slot, date: g.date, ...(reason ? { reason } : {}) }, cfg).state;
       } catch (e) {
         app.banner = `Not logged: ${e instanceof Error ? e.message : String(e)}`;
         render();
         return;
       }
+      app.restReason = undefined;
       setState(s);
       const again = sessions().find((x) => x.id === g.id);
       if (again) finishSession(again);
+    },
+    doneFromSheet: (slot) => {
+      const g = app.sheet?.kind === 'finish' ? findSession(app.sheet.id) : undefined;
+      if (!g) return;
+      const prev = app.state;
+      try {
+        setState(update(app.state, { kind: 'fixed', slot, date: g.date, done: true }, cfg).state);
+      } catch (e) {
+        app.banner = `Not logged: ${errorText(e)}`;
+        render();
+        return;
+      }
+      render();
+      showToast(`Logged: ${displayName(slot, cfg)}`, () => {
+        setState(prev);
+        render();
+      });
+      const again = findSession(g.id);
+      if (again && !recordOfGroup(again).rows.some((r) => r.status === 'not_logged')) finishSession(again);
     },
     backToSession: (slot) => {
       const g = app.sheet?.kind === 'finish' ? findSession(app.sheet.id) : undefined;
@@ -668,14 +752,9 @@ function render(): void {
       // Close it, then Log them: the session becomes live (Carry on).
       if (g && g.date < app.today) setCarry(g);
       app.screen = { kind: 'today' };
-      const { live } = computeLive();
-      const sess = live.session;
-      if (sess.kind === 'session') {
-        const i = sess.blocks.findIndex((b) => b.items.some((it) => it.kind === 'slot' && it.slot === slot));
-        app.focus = slot === 'cmj' ? { key: live.key, block: 0 } : i >= 0 ? { key: live.key, block: i + 1 } : null;
-      }
+      app.focus = { key: computeLive().live.key, open: slot };
       render();
-      document.querySelector('.card.focus')?.scrollIntoView({ block: 'start' });
+      showNext();
     },
     tick: (key, index, on, label, slot) => {
       const t = [...(app.ticks.get(key) ?? [])];
@@ -685,10 +764,10 @@ function render(): void {
       saveTicks(app.ticks);
       if (on) startRest(label, slot);
     },
-    focusBlock: (block) => {
-      app.focus = { key: computeLive().live.key, block };
+    focusSlot: (slot) => {
+      app.focus = { key: computeLive().live.key, open: slot };
       render();
-      document.querySelector('.card.focus')?.scrollIntoView({ block: 'start' });
+      if (slot !== null) showNext();
     },
     previewLift,
     saveSessionCheck: (forDate, above, scores) => {
@@ -701,7 +780,7 @@ function render(): void {
         return;
       }
       render();
-      showToast(above ? 'Tendon check saved' : 'No tendon pain above 3/10: saved', () => {
+      showToast(above ? 'Tendon check saved' : 'Saved: no tendon pain above 3/10', () => {
         setState(prev);
         render();
         showToast('Undone');
@@ -718,7 +797,7 @@ function render(): void {
         app.sheet = null;
         setState(s);
         render();
-        showToast(`${displayName(lift, cfg)} max set to ${tm.toFixed(1)} kg`, () => {
+        showToast(`${displayName(lift, cfg)} estimated max set to ${(tm / 0.9).toFixed(1)} kg`, () => {
           setState(prev);
           render();
           showToast('Undone');
@@ -869,9 +948,10 @@ function previewLift(log: AnyLog): string {
     const o = r.outcome as BarbellOutcome | null;
     if (!o) return '';
     const step = { item: { origin: -1, log, corrections: [] }, entry: r.state.log[r.state.log.length - 1], explanation: r.explanation, outcome: o } as unknown as ReplayStep;
-    let line = `If you log this: ${outcomeLine(step, cfg)}`;
+    const said = outcomeLine(step, cfg);
+    let line = `If you log this: ${said.charAt(0).toLowerCase()}${said.slice(1)}`;
     if (log.kind === 'barbell' && log.mode === 'wave' && o.rule !== 'position1') {
-      line += ` Next heavy week ${kg(roundLoad(o.tm_after * cfg.wave.positions['3'].pct, cfg.equipment.barbell_round_kg))} kg.`;
+      line += ` Next heavy week: ${kg(roundLoad(o.tm_after * cfg.wave.positions['3'].pct, cfg.equipment.barbell_round_kg))} kg.`;
     }
     return line;
   } catch (e) {
@@ -892,11 +972,17 @@ function nextDateFor(lift: 'front_squat' | 'deadlift', day: SessionDay | undefin
   return addDays(app.today, own === 2 ? 3 : 4);
 }
 
+/** Logged as done or not done, with no number needed: the engine's fixed items, without the tests. */
+function isDoneOrNot(slot: string): boolean {
+  const c = cfg.slots[slot];
+  return slot !== 'cmj' && slot !== 'phase_test' && c !== undefined && !['A', 'B', 'C'].includes(c.cls) && !isCarrySlot(c);
+}
+
 const backupOk = (): boolean => app.backup.settings !== null && backupError === null;
 
 function finishView(g: SessionGroup): FinishView {
   const rec = recordOfGroup(g);
-  const unrecorded = rec.rows.filter((r) => r.status === 'not_logged').map((r) => ({ slot: r.item.slot, name: displayName(r.item.slot, cfg), plan: r.item.slot === 'cmj' ? (cfg.text?.cmj_when ?? 'Before the warm-up') : plannedText(r.item) }));
+  const unrecorded = rec.rows.filter((r) => r.status === 'not_logged').map((r) => ({ slot: r.item.slot, name: displayName(r.item.slot, cfg), plan: r.item.slot === 'cmj' ? (cfg.text?.cmj_when ?? 'Before the warm-up') : plannedText(r.item), quick: isDoneOrNot(r.item.slot) }));
   const start = g.start?.item.log;
   const end = g.end?.item.log;
   let minutes: number | undefined;
@@ -904,11 +990,11 @@ function finishView(g: SessionGroup): FinishView {
   else if (start && start.kind === 'session_start') minutes = minutesSince(start.at, Date.now());
   let moved: string[] = [];
   try {
-    moved = stateDiff(stateBeforeSession(BASE, app.state.log, cfg, g), app.state, cfg, app.today).filter((l) => !l.includes('next session'));
+    moved = stateDiff(stateBeforeSession(BASE, app.state.log, cfg, g), app.state, cfg, app.today).filter((l) => !/next session|good sessions|short sessions|no count running|no set cut short|Jump test|Drop height/.test(l));
   } catch {
     moved = [];
   }
-  const next = (['front_squat', 'deadlift'] as const).map((lift) => `${displayName(lift, cfg)}: ${nextFor(app.state, lift, cfg, nextDateFor(lift, g.day))}`);
+  const next = (['front_squat', 'deadlift'] as const).map((lift) => `${displayName(lift, cfg)}: ${planLiftText(app.state, lift, cfg, nextDateFor(lift, g.day))}`);
   const v: FinishView = { unrecorded, finished: g.end !== undefined, moved, next, backupOk: backupOk() };
   if (minutes !== undefined) v.minutes = minutes;
   const length = [...g.steps].reverse().find((s) => s.item.log.kind === 'session_length')?.item.log;
@@ -941,6 +1027,7 @@ function finishSession(g: SessionGroup): void {
   }
   if (app.carry === carryKey(g)) setCarry(null);
   rest = null;
+  app.focus = null;
   document.querySelector('.toast')?.remove();
   app.sheet = { kind: 'finish', id: g.id };
   // §14.6: the save-a-copy panel opens by itself when the automatic backup is off or failing.
@@ -970,7 +1057,7 @@ function startRest(label: string, slot: string): void {
 const restBar = document.createElement('div');
 restBar.className = 'restbar';
 restBar.hidden = true;
-document.body.append(restBar);
+dock.append(restBar);
 
 /** Builds the bar when what it shows changes; tickRestBar() updates the times each second. */
 function drawRestBar(): void {
@@ -996,8 +1083,8 @@ function drawRestBar(): void {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'rest-target';
-    b.textContent = cur ? `Target ${clockText(cur * 1000)}` : 'Set target';
-    b.setAttribute('aria-label', `Rest target for ${rest.label}: ${cur ? clockText(cur * 1000) : 'none'}. Tap to change.`);
+    b.textContent = cur ? `Buzz at ${clockText(cur * 1000)}` : 'Set a buzz';
+    b.setAttribute('aria-label', `${b.textContent}. Rest target for ${rest.label}, tap to change.`);
     b.addEventListener('click', () => {
       if (!rest) return;
       const i = REST_TARGETS.indexOf(restTarget(rest.slot));
@@ -1018,7 +1105,9 @@ function tickRestBar(): void {
   if (clock) {
     const start = liveGroup()?.start?.item.log;
     const at = start && start.kind === 'session_start' && start.at ? Date.parse(start.at) : NaN;
-    clock.textContent = Number.isFinite(at) ? `Session ${clockText(now - at)}` : '';
+    // ui §40: a clock left running for hours is not a session length, so it turns back into the start time.
+    const long = (now - at) / 60_000 > LONGEST_CLOCK_MIN;
+    clock.textContent = !Number.isFinite(at) ? '' : long ? `Open since ${clockTime(new Date(at).toISOString())}` : `Session ${clockText(now - at)}`;
   }
   const rc = restBar.querySelector('.rest-clock');
   if (rc && rest) {
@@ -1067,6 +1156,7 @@ function replaceState(s: State, backup = true): void {
   store.save(s);
   app.banner = null;
   app.screen = { kind: 'today' };
+  app.focus = null;
   app.sheet = null;
   app.forms.clear();
   app.errors.clear();
@@ -1129,7 +1219,7 @@ function setBackupStatus(text: string): void {
 
 /** One place that decides the status line from the facts. */
 function refreshBackupStatus(): void {
-  if (!app.backup.settings) return setBackupStatus('Automatic backup is off. Tap Backup to set it up.');
+  if (!app.backup.settings) return setBackupStatus('Automatic backup is off.');
   if (backupRunning) return setBackupStatus('Backing up…');
   if (backupError) return setBackupStatus(backupError);
   const last = lastBackup.get();

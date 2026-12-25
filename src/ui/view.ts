@@ -1,10 +1,10 @@
 /**
- * The screens (ui_spec_v1_3.md). One main screen, Today: the live
- * session or the next one, then History by programme week, then the
- * Plan. A past session opens from History as a record and is corrected
- * in Edit; a session trained but not logged is added with Add a missed
- * session. Both preview every change before saving. There is no date
- * bar and no future date anywhere.
+ * The screens (ui_spec_v1_3.md, laid out by ui_spec_v1_12.md). Three tabs:
+ * Today, the session as one list with the next exercise open; History, the
+ * sessions and the lifts (history.ts); Plan. A past session opens from
+ * History as a record and is corrected in Edit; a session trained but not
+ * logged is added with Add a missed session. Both preview every change
+ * before saving. There is no date bar and no future date anywhere.
  *
  * Builds DOM only. Every change goes back through ctx: live logging
  * through update(), corrections through amend() (engine A.23, A.28).
@@ -30,11 +30,14 @@ import type {
 import type { SyncSettings } from '../storage/sync';
 import { DEFAULT_OWNER, DEFAULT_REPO } from './backup';
 import { calculator, checkbox, choices, h, stepper, type Child } from './dom';
+import { historyBody, liftScreen, sessionRow } from './history';
 import {
   BLOCK_LABEL,
   blockWeekText,
   clockTime,
   countsText,
+  dayName,
+  differences,
   didText,
   displayName,
   estimatedMax,
@@ -44,12 +47,14 @@ import {
   kg,
   kg1,
   lastLogged,
-  leftText,
+  lastSessionOfDay,
   lightWeekText,
   loadRange,
   minutesText,
   loadStep,
-  nextFor,
+  NO_CHANGE,
+  numberWord,
+  shortDid,
   planLiftText,
   outcomeLine,
   plannedText,
@@ -93,6 +98,8 @@ export interface FormValues {
   /** §19 (v1.4): the phase-start test. */
   rsi?: number | null;
   trapCm?: number | null;
+  /** ui §40: the typed name of a swap. */
+  other?: string;
 }
 
 /** One pending change in Edit or Add a missed session, per item. */
@@ -106,10 +113,16 @@ export interface Draft {
 /** The draft key for Remove this session (§4.3). */
 export const WHOLE_SESSION = '*session';
 
+/** The three tabs (ui §38). */
+export type Tab = 'today' | 'history' | 'plan';
+
 export type Screen =
-  | { kind: 'today' }
-  | { kind: 'record'; id: string }
-  | { kind: 'edit'; id: string; drafts: Draft[] }
+  | { kind: Tab }
+  /** `from`: the tab the back link returns to. */
+  | { kind: 'record'; id: string; from: Tab }
+  /** One exercise's whole history (ui §39). */
+  | { kind: 'lift'; slot: string; back: Screen }
+  | { kind: 'edit'; id: string; from: Tab; drafts: Draft[] }
   | { kind: 'add'; step: 1 | 2; date: IsoDate; day: SessionDay; separate: boolean; drafts: Draft[]; error?: string };
 
 export type Sheet =
@@ -120,7 +133,7 @@ export type Sheet =
 /** §10 and §14.6: what the finish sheet shows. */
 export interface FinishView {
   /** Planned items with neither a log nor a skip, each with its plan. */
-  unrecorded: { slot: string; name: string; plan: string }[];
+  unrecorded: { slot: string; name: string; plan: string; /** A done / not-done item, ticked from the sheet (ui §40). */ quick: boolean }[];
   finished: boolean;
   /** Minutes from the first log to Finish (the logging clock). */
   minutes?: number;
@@ -142,12 +155,20 @@ export interface App {
   carry: string | null;
   /** §4.4: Start it today, after a session has finished today. */
   startToday: boolean;
+  /** ui §39: which of History's two lists is showing. */
+  historyView: 'sessions' | 'lifts';
+  /** ui §40: the one reason given for everything skipped at Finish. */
+  restReason: SkipReason | undefined;
   /** §11: History shows every week, not the last four. */
   showEarlier: boolean;
   /** §14.2, §14.8: set ticks by key ("<session key>|slot", or "<session key>|bN" for a contrast grid). */
   ticks: Map<string, boolean[]>;
-  /** §14.1: the block the athlete opened in a session. */
-  focus: { key: string; block: number } | null;
+  /**
+   * ui §38: the exercise open in a session. `open` is one the athlete tapped
+   * (null: closed by hand); `after` is the one just logged, so the list
+   * carries on from there.
+   */
+  focus: { key: string; open: string | null } | { key: string; after: string } | null;
   /** Item key asking whether every earlier set was done. */
   setsAsk: string | null;
   /** Keys of expanded explanations and open forms. */
@@ -180,6 +201,8 @@ export interface LiveView {
   /** Entries logged into it so far. */
   steps: ReplayStep[];
   carried: boolean;
+  /** ui §40: started this long ago; past LONGEST_CLOCK_MIN it reads as left open. */
+  stale: boolean;
   /** Key for ticks, focus and forms. */
   key: string;
 }
@@ -210,7 +233,7 @@ export interface Ctx {
   /** The session finished today, while Today reads "Done today". */
   doneToday?: { group: SessionGroup; view: RecordView };
   /** The record or edit screen's session. */
-  record?: { group: SessionGroup; view: RecordView; open: boolean };
+  record?: { group: SessionGroup; view: RecordView; open: boolean; from: Tab };
   add?: AddView;
   /** §5.5: the one drop-jump box, from the stored height. */
   boxCm?: number;
@@ -222,12 +245,18 @@ export interface Ctx {
   previewCorrection: (on: IsoDate, actions: CorrectionAction[], changes?: string[]) => void;
   saveCorrection: (note: string) => void;
   closeSheet: () => void;
+  go: (tab: Tab) => void;
+  setHistoryView: (v: 'sessions' | 'lifts') => void;
+  openLift: (slot: string) => void;
   openRecord: (id: string) => void;
-  goToday: () => void;
+  /** The back link of a record or a lift. */
+  back: () => void;
   startEdit: () => void;
   cancelEdit: () => void;
   setDraft: (draft: Draft) => void;
   dropDraft: (slot: string) => void;
+  /** ui §40: skip every item of the edited session with nothing logged and no draft. */
+  skipLeftInEdit: () => void;
   reviewEdit: () => void;
   removeSession: () => void;
   openAdd: () => void;
@@ -251,11 +280,14 @@ export interface Ctx {
   finishNow: () => void;
   /** ui §24: save the session's length, door to door. */
   saveLength: (minutes: number) => void;
-  skipRest: (slots: string[]) => void;
+  skipRest: (slots: string[], reason?: SkipReason) => void;
+  /** ui §40: tick a done / not-done item from the Finish sheet. */
+  doneFromSheet: (slot: string) => void;
   backToSession: (slot: string) => void;
   /** §14.2: tick or untick one set; ticking starts the rest timer. */
   tick: (key: string, index: number, on: boolean, label: string, slot: string) => void;
-  focusBlock: (block: number) => void;
+  /** ui §38: open an exercise in the list, or close it with null. */
+  focusSlot: (slot: string | null) => void;
   /** §14.3: what logging this would do, computed without saving. */
   previewLift: (log: AnyLog) => string;
   /** §14.9: a score above 3 today shows the flare protocol. */
@@ -374,9 +406,9 @@ function specFromLive(item: SessionSlotItem, date: IsoDate, config: ProgrammeCon
       const s: Spec = { ...base, type: 'explosive', load: p.load, sets: t.sets ?? 3 };
       if (t.sets_max !== undefined) s.sets_max = t.sets_max;
       if (t.reps !== undefined) s.reps = t.reps;
-      if (p.load !== null && p.streak_needed !== undefined && p.increment_kg !== undefined) s.streakNote = `${p.clean_streak} of ${p.streak_needed} clean sessions banked; two in a row with no set cut short and it goes up ${p.increment_kg} kg.`;
-      else if (p.load !== null && p.held) s.streakNote = 'Weight held: no more is added to this lift. Log a different weight if you change it.';
-      else if (p.load !== null) s.streakNote = 'Same weight all block. Log a different weight if you change it.';
+      if (p.load !== null && p.streak_needed !== undefined && p.increment_kg !== undefined) s.streakNote = `${numberWord(p.streak_needed - (p.clean_streak ?? 0))} more ${p.streak_needed - (p.clean_streak ?? 0) === 1 ? 'session' : 'sessions'} with no set cut short and it goes up ${p.increment_kg} kg.`;
+      else if (p.load !== null && p.held) s.streakNote = 'Keep this weight: no more goes on this lift. If you use a different one, log it.';
+      else if (p.load !== null) s.streakNote = 'Same weight all block. If you use a different one, log it.';
       return s;
     }
     case 'fixed': {
@@ -477,11 +509,6 @@ function warmupText(config: ProgrammeConfig): string | undefined {
   return config.text?.warmup;
 }
 
-/** The slot's help: the config's cue (v1.6) wins over the app's own words. */
-function helpFor(slot: string, config: ProgrammeConfig): string | undefined {
-  return config.slots[slot]?.cue ?? SLOT_HELP[slot];
-}
-
 const RIR_OPTIONS = [0, 1, 2, 3, 4].map((v) => ({ value: v, text: v === 4 ? '4+' : String(v) }));
 
 function setsText(sets: number | undefined, max?: number): string {
@@ -491,7 +518,7 @@ function setsText(sets: number | undefined, max?: number): string {
 
 function rxLine(spec: Spec): HTMLElement {
   const rx = h('div', { class: 'rx' });
-  if (spec.load !== null && spec.slot === 'pull_up' && spec.load === 0) rx.append(h('span', { class: 'big' }, 'Bodyweight'));
+  if (spec.load !== null && spec.slot === 'pull_up' && spec.load === 0) rx.append(h('span', { class: 'big word' }, 'Bodyweight'));
   else if (spec.load !== null) rx.append(h('span', { class: 'big' }, kg(spec.load)), h('span', { class: 'unit' }, PER_HAND.has(spec.slot) ? 'kg per hand' : 'kg'));
   const side = spec.per_side ? ' each side' : '';
   const setsN = spec.sets !== undefined ? (spec.sets_max !== undefined ? `${spec.sets}–${spec.sets_max}` : `${spec.sets}`) : '';
@@ -505,17 +532,33 @@ function rxLine(spec: Spec): HTMLElement {
   if (spec.variant) rx.append(h('span', { class: 'unit' }, spec.variant));
   if (spec.inside_rest) rx.append(h('span', { class: 'unit' }, 'inside the rests'));
   if (spec.contacts !== undefined) rx.append(h('span', { class: 'sets' }, `${spec.contacts} jumps${spec.box !== undefined ? ` · ${spec.box} cm box` : ''}`));
-  if (spec.load === null && (spec.type === 'slot' || spec.type === 'explosive')) rx.append(h('span', { class: 'unit' }, spec.hint !== undefined ? `pick a load, try ${spec.hint} kg` : 'first time: pick a load'));
+  if (spec.load === null && (spec.type === 'slot' || spec.type === 'explosive')) rx.append(h('span', { class: 'unit' }, spec.hint !== undefined ? `pick a weight, try ${spec.hint} kg` : 'first time: pick a weight'));
   if (spec.trimmedFrom !== undefined) rx.append(h('span', { class: 'unit' }, `test-single day: ${spec.trimmedFrom} sets cut to ${spec.sets ?? 2}`));
-  if (spec.type === 'phase_test') rx.append(h('span', { class: 'sets' }, 'Record only'));
+  if (spec.type === 'phase_test') rx.append(h('span', { class: 'sets' }, 'For the record'));
   if (!rx.childElementCount) rx.append(h('span', { class: 'sets' }, 'As usual'));
   return rx;
 }
 
-function instruction(spec: Spec, config: ProgrammeConfig): string {
-  const help = helpFor(spec.slot, config);
+/** Cues that only say how to do the lift; its item note carries the rules (ui §38). */
+const TECHNIQUE_CUES = new Set(['jump_shrug']);
+
+/**
+ * ui §38: what to read before the set, in two parts. `rule` is always in
+ * view: how hard to go, when to stop, and every line the coach wrote. `how`
+ * is the app's own technique help, folded away once the exercise is known.
+ */
+function guidance(spec: Spec, config: ProgrammeConfig): { rule: string; how: string } {
+  const cue = config.slots[spec.slot]?.cue;
+  const own = SLOT_HELP[spec.slot] ?? '';
+  // The stop or rest rule is the last sentence of the app's own jump and speed help: it is never folded.
+  const at = own.search(/Stop the set at|Full rest between/);
+  const stop = at >= 0 ? own.slice(at) : '';
+  const how = cue !== undefined ? (TECHNIQUE_CUES.has(spec.slot) ? cue : '') : at >= 0 ? own.slice(0, at).trim() : own;
+  const seen = cue !== undefined ? (TECHNIQUE_CUES.has(spec.slot) ? 'Stop the set at the first slower rep.' : cue) : stop;
+  const join = (...parts: (string | undefined)[]): string => parts.filter(Boolean).join(' ');
   switch (spec.type) {
-    case 'barbell':
+    case 'barbell': {
+      const rule = ((): string => {
       if (spec.amrap) return `Last set: as many clean reps as you can, stop with 2 left.${spec.par !== undefined ? ` About ${spec.par} reps keeps your max where it is; more raises it, fewer lowers it.` : ''}`;
       if (spec.position === 1) return lightWeekText(config, spec.sets ?? 3, spec.reps ?? 4);
       // v1.8 §34 (rationale v3.7): the heavy-doubles effort rule.
@@ -526,23 +569,26 @@ function instruction(spec: Spec, config: ProgrammeConfig): string {
           ? config.text?.double_one ?? 'One double with 2 to 3 left. Log the reps you really had left.'
           : config.text?.doubles ?? 'Earlier doubles: stop with 2 to 3 left. The last double may go to 1 left, never to 0. Log the reps you really had left.';
       }
-      return 'All sets at the prescribed reps, with 2 or more left in the tank.';
+      return 'Every set at the planned reps, with 2 or more left in the tank.';
+      })();
+      return { rule, how };
+    }
     case 'rdl':
-    case 'slot':
+    case 'slot': {
       // v1.8 §34: a cap of 0 means the last set may go to the last rep with good form.
-      if (spec.rirCap === 0) {
-        const effort = config.text?.accessory_effort ?? 'Earlier sets with 1 to 2 left. Last set: as many clean reps as you can, up to the last one with good form.';
-        return `${help ? `${help} ` : ''}${effort}${spec.tempo ? ' Stop as soon as the 3-second lowering speeds up.' : ''}`;
-      }
-      return `${help ? `${help} ` : ''}Last set: as many clean reps as you can, stop with ${spec.rirCap ?? 2} left${spec.tempo ? ', or as soon as the 3-second lowering speeds up' : ''}.`;
+      const effort = spec.rirCap === 0
+        ? `${config.text?.accessory_effort ?? 'Earlier sets with 1 to 2 left. Last set: as many clean reps as you can, up to the last one with good form.'}${spec.tempo ? ' Stop as soon as the 3-second lowering speeds up.' : ''}`
+        : `Last set: as many clean reps as you can, stop with ${spec.rirCap ?? 2} left${spec.tempo ? ', or as soon as the 3-second lowering speeds up' : ''}.`;
+      return { rule: join(seen, effort), how };
+    }
     case 'explosive':
-      return [help, spec.load === null ? 'Work up in small jumps until a rep slows down. Log the heaviest load that stayed fast; the app keeps it from here.' : spec.streakNote].filter(Boolean).join(' ');
+      return { rule: join(seen, spec.load === null ? 'Work up in small jumps until a rep slows down. Log the heaviest weight that stayed fast; the app keeps it from here.' : spec.streakNote), how };
     case 'fixed':
-      return [help, spec.slot === 'depth_jump' ? `Scored on ${REACTIVE}.` : ''].filter(Boolean).join(' ');
+      return { rule: seen, how: join(how, spec.slot === 'depth_jump' ? `Scored on ${REACTIVE}.` : '') };
     case 'cmj':
-      return [help, config.text?.cmj].filter(Boolean).join(' ');
+      return { rule: join(own, config.text?.cmj), how: '' };
     case 'phase_test':
-      return [help, 'Nothing moves; it is kept in your log and export.'].filter(Boolean).join(' ');
+      return { rule: join(cue ?? own, 'It changes none of your weights; it is kept in your log and export.'), how: '' };
   }
 }
 
@@ -608,32 +654,43 @@ function skipRow(app: App, ctx: Ctx, key: string, onSkip: (reason?: SkipReason) 
   return h(
     'div',
     { class: 'skip-reasons' },
-    h('span', { class: 'lab' }, 'Why skip? Nothing moves either way.'),
+    h('p', { class: 'ask' }, h('strong', {}, 'Why?'), ` ${NO_CHANGE}`),
     h('div', { class: 'choices' }, ...reasons.map((r) => h('button', { type: 'button', onclick: () => { app.skipOpen = null; onSkip(r); } }, r ? SKIP_LABEL[r] : 'No reason'))),
     h('button', { type: 'button', class: 'subtle', onclick: () => { app.skipOpen = null; ctx.rerender(); } }, 'Cancel'),
   );
 }
 
+/** The swap choice that takes a typed name (ui §40). */
+const SOMETHING_ELSE = 'Something else';
+
 /**
- * §18 (v1.4): "Swapped to…": one tap picks the exercise from the slot's
- * swaps; load, sets, reps and reps left are optional; Log swap saves.
- * A swap moves nothing (engine A.32).
+ * §18 (v1.4), ui §40: Swap. One tap picks the exercise from the slot's swaps,
+ * or Something else takes a typed name; weight, sets, reps and reps left are
+ * optional. A swap changes no weight (engine A.32).
  */
 function swapRow(app: App, ctx: Ctx, key: string, spec: Spec, onSwap: (log: AnyLog) => void): HTMLElement | null {
   const open = app.swapOpen;
   if (!open || open.key !== key) return null;
-  const options = ctx.config.slots[spec.slot]?.swaps ?? [];
+  const options = [...(ctx.config.slots[spec.slot]?.swaps ?? []), SOMETHING_ELSE];
   const fk = `swap|${key}`;
   const v = app.forms.get(fk) ?? {};
   app.forms.set(fk, v);
-  const close = () => { app.swapOpen = null; app.forms.delete(fk); ctx.rerender(); };
-  const box = h('div', { class: 'swap-row' }, h('span', { class: 'lab' }, 'Swapped to… Nothing moves either way.'));
-  box.append(h('div', { class: 'choices', role: 'radiogroup', 'aria-label': 'Swapped to' }, ...options.map((o) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(open.to === o), class: open.to === o ? 'on' : '', onclick: () => { app.swapOpen = { key, to: o }; ctx.rerender(); } }, o))));
+  const close = () => { app.swapOpen = null; app.forms.delete(fk); app.errors.delete(fk); ctx.rerender(); };
+  const box = h('div', { class: 'swap-row' }, h('p', { class: 'ask' }, h('strong', {}, 'What did you do instead?'), ` ${NO_CHANGE}`));
+  box.append(h('div', { class: 'choices', role: 'radiogroup', 'aria-label': 'What did you do instead?' }, ...options.map((o) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(open.to === o), class: open.to === o ? 'on' : '', onclick: () => { app.swapOpen = { key, to: o }; app.errors.delete(fk); ctx.rerender(); } }, o))));
   if (open.to) {
+    if (open.to === SOMETHING_ELSE) {
+      const name = h('input', { type: 'text', maxlength: 60, autocomplete: 'off', placeholder: 'Sled push', 'aria-label': 'Name of the exercise' });
+      name.value = v.other ?? '';
+      name.addEventListener('input', () => (v.other = name.value));
+      box.append(h('label', { class: 'f' }, 'Name of the exercise', name));
+    }
     box.append(
       h('div', { class: 'fields' },
-        stepper({ label: 'Load, optional', unit: 'kg', value: v.load ?? null, step: loadStep(spec.slot), start: spec.load ?? 0, onChange: (x) => (v.load = x) }).el,
-        stepper({ label: 'Sets, optional', value: v.sets ?? null, step: 1, start: spec.sets ?? 3, integer: true, onChange: (x) => (v.sets = x) }).el,
+        h('div', { class: 'pair' },
+          stepper({ label: 'Weight, optional', unit: 'kg', value: v.load ?? null, step: loadStep(spec.slot), start: spec.load ?? 0, onChange: (x) => (v.load = x) }).el,
+          stepper({ label: 'Sets, optional', value: v.sets ?? null, step: 1, start: spec.sets ?? 3, integer: true, onChange: (x) => (v.sets = x) }).el,
+        ),
         stepper({ label: 'Reps, last set, optional', value: v.reps ?? null, step: 1, start: spec.reps ?? spec.rep_range?.[0] ?? 1, integer: true, onChange: (x) => (v.reps = x) }).el,
         choices({ label: 'Reps left, last set, optional', options: RIR_OPTIONS, value: v.rir ?? null, onChange: (x) => (v.rir = x) }),
       ),
@@ -643,12 +700,17 @@ function swapRow(app: App, ctx: Ctx, key: string, spec: Spec, onSwap: (log: AnyL
     box.append(
       h('div', { class: 'row actions' },
         h('button', { type: 'button', class: 'primary', onclick: () => {
+          const to = open.to === SOMETHING_ELSE ? (v.other ?? '').trim() : open.to!;
+          if (!to) {
+            app.errors.set(fk, 'Type what you did.');
+            return ctx.rerender();
+          }
           if ((v.reps == null) !== (v.rir == null)) {
-            app.errors.set(fk, 'Give both the reps and the reps left for the last set, or neither.');
+            app.errors.set(fk, 'Give both the reps and how many you had left, or neither.');
             return ctx.rerender();
           }
           app.errors.delete(fk);
-          const log: AnyLog = { kind: 'swap', slot: spec.slot, date: spec.date, to: open.to! };
+          const log: AnyLog = { kind: 'swap', slot: spec.slot, date: spec.date, to };
           if (v.load != null) log.load = v.load;
           if (v.sets != null) log.sets_done = v.sets;
           if (v.reps != null && v.rir != null) log.last_set = { reps: v.reps, rir: v.rir };
@@ -718,12 +780,12 @@ function itemForm(app: App, ctx: Ctx, spec: Spec, opts: FormOpts): HTMLElement[]
       const refresh = () => {
         if (!pv) return;
         const log = build();
-        pv.textContent = log ? ctx.previewLift(log) : spec.amrap && spec.par !== undefined ? `Aim for about ${spec.par} reps with 2 left.` : 'Set the reps and reps left to see what this does to your max.';
+        pv.textContent = log ? ctx.previewLift(log) : spec.amrap && spec.par !== undefined ? `Aim for about ${spec.par} reps with 2 left.` : 'Pick your reps left to see what this does to your max.';
       };
       fields.append(
-        stepper({ label: 'Load', unit: 'kg', value: v.load ?? null, step: 2.5, start: spec.load ?? 0, onChange: (x) => { v.load = x; refresh(); }, invalid: err !== undefined && v.load == null }).el,
-        stepper({ label: spec.amrap ? 'Reps, last set' : 'Reps per set', value: v.reps ?? null, step: 1, start: spec.reps ?? 1, integer: true, onChange: (x) => { v.reps = x; refresh(); }, invalid: err !== undefined && v.reps == null }).el,
-        choices({ label: 'Reps left in the tank, last set', options: RIR_OPTIONS, value: v.rir ?? null, onChange: (x) => { v.rir = x; refresh(); }, invalid: err !== undefined && v.rir == null }),
+        h('div', { class: 'pair' }, stepper({ label: 'Weight', unit: 'kg', value: v.load ?? null, step: 2.5, start: spec.load ?? 0, onChange: (x) => { v.load = x; refresh(); }, invalid: err !== undefined && v.load == null }).el,
+        stepper({ label: 'Reps, last set', value: v.reps ?? null, step: 1, start: spec.reps ?? 1, integer: true, onChange: (x) => { v.reps = x; refresh(); }, invalid: err !== undefined && v.reps == null }).el),
+        choices({ label: 'Reps left in the tank', options: RIR_OPTIONS, value: v.rir ?? null, onChange: (x) => { v.rir = x; refresh(); }, invalid: err !== undefined && v.rir == null }),
       );
       if (!usesTicks) fields.append(checkbox(spec.mode === 'band_87_90' || spec.mode === 'heavy_doubles' ? 'An earlier double fell short' : 'An earlier set fell short', v.missed ?? false, (x) => (v.missed = x)));
       if (pv) {
@@ -731,7 +793,7 @@ function itemForm(app: App, ctx: Ctx, spec: Spec, opts: FormOpts): HTMLElement[]
         refresh();
       }
       submit = () => {
-        if (v.load == null) return fail('Enter the load.');
+        if (v.load == null) return fail('Enter the weight.');
         if (v.reps == null) return fail('Enter the reps.');
         if (v.rir == null) return fail('Choose reps left.');
         if (v.reps === 0 && app.zeroAsk !== key) {
@@ -755,13 +817,13 @@ function itemForm(app: App, ctx: Ctx, spec: Spec, opts: FormOpts): HTMLElement[]
     case 'rdl':
     case 'slot': {
       fields.append(
-        stepper({ label: 'Load', unit: PER_HAND.has(spec.slot) ? 'kg per hand' : 'kg', value: v.load ?? null, step: loadStep(spec.slot), start: spec.load ?? spec.hint ?? range?.[0] ?? 0, ...loadLimits, onChange: (x) => (v.load = x), invalid: err !== undefined && (v.load == null || outOfRange(v.load)) }).el,
-        stepper({ label: 'Reps, last set', value: v.reps ?? null, step: 1, start: spec.reps ?? spec.rep_range?.[0] ?? 1, integer: true, onChange: (x) => (v.reps = x), invalid: err !== undefined && v.reps == null }).el,
-        choices({ label: 'Reps left in the tank, last set', options: RIR_OPTIONS, value: v.rir ?? null, onChange: (x) => (v.rir = x), invalid: err !== undefined && v.rir == null }),
+        h('div', { class: 'pair' }, stepper({ label: 'Weight', unit: PER_HAND.has(spec.slot) ? 'kg per hand' : 'kg', value: v.load ?? null, step: loadStep(spec.slot), start: spec.load ?? spec.hint ?? range?.[0] ?? 0, ...loadLimits, onChange: (x) => (v.load = x), invalid: err !== undefined && (v.load == null || outOfRange(v.load)) }).el,
+        stepper({ label: 'Reps, last set', value: v.reps ?? null, step: 1, start: spec.reps ?? spec.rep_range?.[0] ?? 1, integer: true, onChange: (x) => (v.reps = x), invalid: err !== undefined && v.reps == null }).el),
+        choices({ label: 'Reps left in the tank', options: RIR_OPTIONS, value: v.rir ?? null, onChange: (x) => (v.rir = x), invalid: err !== undefined && v.rir == null }),
       );
       if (spec.tempo) fields.append(checkbox('The 3-second lowering sped up on the last set', v.tempo ?? false, (x) => (v.tempo = x)));
       submit = () => {
-        if (v.load == null) return fail('Enter the load.');
+        if (v.load == null) return fail('Enter the weight.');
         if (range && outOfRange(v.load)) return fail(rangeText(range));
         if (v.reps == null) return fail('Enter the reps.');
         if (v.rir == null) return fail('Choose reps left.');
@@ -791,12 +853,12 @@ function itemForm(app: App, ctx: Ctx, spec: Spec, opts: FormOpts): HTMLElement[]
         if (n > 0 && (v.sets == null || v.sets === spec.sets)) v.sets = n;
       }
       fields.append(
-        stepper({ label: 'Load', unit: spec.slot === 'db_pp_explosive' ? 'kg per hand' : 'kg', value: v.load ?? null, step: loadStep(spec.slot), start: spec.load ?? range?.[0] ?? 0, ...loadLimits, onChange: (x) => (v.load = x), invalid: err !== undefined && (v.load == null || outOfRange(v.load)) }).el,
-        stepper({ label: 'Sets done', value: v.sets ?? null, step: 1, start: spec.sets ?? 3, integer: true, onChange: (x) => (v.sets = x), invalid: err !== undefined && v.sets == null }).el,
+        h('div', { class: 'pair' }, stepper({ label: 'Weight', unit: spec.slot === 'db_pp_explosive' ? 'kg per hand' : 'kg', value: v.load ?? null, step: loadStep(spec.slot), start: spec.load ?? range?.[0] ?? 0, ...loadLimits, onChange: (x) => (v.load = x), invalid: err !== undefined && (v.load == null || outOfRange(v.load)) }).el,
+        stepper({ label: 'Sets done', value: v.sets ?? null, step: 1, start: spec.sets ?? 3, integer: true, onChange: (x) => (v.sets = x), invalid: err !== undefined && v.sets == null }).el),
         checkbox('A rep slowed and I cut a set short', v.cut ?? false, (x) => (v.cut = x)),
       );
       submit = () => {
-        if (v.load == null) return fail('Enter the load.');
+        if (v.load == null) return fail('Enter the weight.');
         if (range && outOfRange(v.load)) return fail(rangeText(range));
         if (v.sets == null) return fail('Enter the sets done.');
         done([{ kind: 'explosive', slot: spec.slot, date: spec.date, load: v.load, sets_done: v.sets, cut: v.cut ?? false }]);
@@ -848,7 +910,7 @@ function itemForm(app: App, ctx: Ctx, spec: Spec, opts: FormOpts): HTMLElement[]
       h(
         'div',
         { class: 'callout warn' },
-        h('div', {}, h('strong', {}, '0 reps logs a failed set and lowers the load.'), " Didn't do it? Skip instead."),
+        h('div', {}, h('strong', {}, '0 reps counts as a failed set and brings the weight down.'), " Didn't do it? Skip it instead."),
         h(
           'div',
           { class: 'row' },
@@ -868,7 +930,7 @@ function itemForm(app: App, ctx: Ctx, spec: Spec, opts: FormOpts): HTMLElement[]
       h(
         'div',
         { class: 'callout warn' },
-        h('div', {}, h('strong', {}, which), ' Was every earlier set done as prescribed?'),
+        h('div', {}, h('strong', {}, which), ' Did you do every earlier set as planned?'),
         h(
           'div',
           { class: 'row' },
@@ -878,14 +940,14 @@ function itemForm(app: App, ctx: Ctx, spec: Spec, opts: FormOpts): HTMLElement[]
       ),
     );
   }
-  const buttons = h('div', { class: 'row actions' });
-  buttons.append(h('button', { type: 'button', class: 'primary', onclick: () => submit() }, opts.submitLabel));
-  if (opts.onSkip) buttons.append(h('button', { type: 'button', onclick: () => { app.skipOpen = app.skipOpen === key ? null : key; app.swapOpen = null; ctx.rerender(); } }, 'Skip'));
-  const swaps = ctx.config.slots[spec.slot]?.swaps ?? [];
-  if (opts.onSwap && swaps.length) buttons.append(h('button', { type: 'button', onclick: () => { app.swapOpen = app.swapOpen?.key === key ? null : { key }; app.skipOpen = null; ctx.rerender(); } }, 'Swapped to…'));
-  if (opts.onRemove) buttons.append(h('button', { type: 'button', class: 'subtle danger-text', onclick: opts.onRemove }, 'Remove'));
-  if (opts.onCancel) buttons.append(h('button', { type: 'button', class: 'subtle', onclick: () => { app.forms.delete(key); app.errors.delete(key); opts.onCancel!(); } }, 'Cancel'));
-  out.push(buttons);
+  // ui §40: one big button for what happens most; the rest are quiet, under it.
+  out.push(h('button', { type: 'button', class: 'primary go', onclick: () => submit() }, opts.submitLabel));
+  const others = h('div', { class: 'row others' });
+  if (opts.onSkip) others.append(h('button', { type: 'button', class: 'quiet', 'aria-expanded': String(app.skipOpen === key), onclick: () => { app.skipOpen = app.skipOpen === key ? null : key; app.swapOpen = null; ctx.rerender(); } }, 'Skip'));
+  if (opts.onSwap && spec.type !== 'phase_test') others.append(h('button', { type: 'button', class: 'quiet', 'aria-expanded': String(app.swapOpen?.key === key), onclick: () => { app.swapOpen = app.swapOpen?.key === key ? null : { key }; app.skipOpen = null; ctx.rerender(); } }, 'Swap'));
+  if (opts.onRemove) others.append(h('button', { type: 'button', class: 'quiet danger-text', onclick: opts.onRemove }, 'Remove'));
+  if (opts.onCancel) others.append(h('button', { type: 'button', class: 'quiet', onclick: () => { app.forms.delete(key); app.errors.delete(key); opts.onCancel!(); } }, 'Cancel'));
+  if (others.childElementCount) out.push(others);
   if (opts.onSkip) {
     const sr = skipRow(app, ctx, key, opts.onSkip);
     if (sr) out.push(sr);
@@ -901,23 +963,21 @@ function itemForm(app: App, ctx: Ctx, spec: Spec, opts: FormOpts): HTMLElement[]
 // pieces
 // ---------------------------------------------------------------------
 
-function itemHead(name: string, right?: Child): HTMLElement {
-  return h('div', { class: 'title' }, h('h2', {}, name), right ? h('span', { class: 'meta' }, right) : null);
+/** An exercise's heading. With `onClose` the name is also the way to fold it. */
+function itemHead(name: string, right?: Child, onClose?: () => void): HTMLElement {
+  return h('div', { class: 'title' }, h('h2', {}, onClose ? h('button', { type: 'button', class: 'opener', 'aria-expanded': 'true', onclick: onClose }, name) : name), right ? h('span', { class: 'meta' }, right) : null);
 }
 
-function chevron(): SVGElement {
+function icon(d: string, cls = 'ico'): SVGElement {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('width', '20');
-  svg.setAttribute('height', '20');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('class', 'chev');
+  for (const [k, v] of Object.entries({ width: '20', height: '20', viewBox: '0 0 24 24', 'aria-hidden': 'true', class: cls })) svg.setAttribute(k, v);
   const path = document.createElementNS(ns, 'path');
-  path.setAttribute('d', 'M9 6l6 6-6 6');
+  path.setAttribute('d', d);
   svg.append(path);
   return svg;
 }
+export const chevron = (): SVGElement => icon('M9 6l6 6-6 6', 'chev');
 
 function mathsToggle(app: App, ctx: Ctx, key: string, step: ReplayStep): HTMLElement[] {
   const open = app.open.has(key);
@@ -931,7 +991,7 @@ function mathsToggle(app: App, ctx: Ctx, key: string, step: ReplayStep): HTMLEle
 function correctedTags(step: ReplayStep): HTMLElement[] {
   const tags: HTMLElement[] = [];
   const c = step.item.corrections;
-  if (c.length) tags.push(h('span', { class: 'tag' }, `Corrected ${prettyDate(c[c.length - 1]!.date)}`));
+  if (c.length) tags.push(h('span', { class: 'tag' }, `Changed ${prettyDate(c[c.length - 1]!.date)}`));
   if (step.item.inserted) tags.push(h('span', { class: 'tag' }, `Added ${prettyDate(step.item.inserted.date)}`));
   return tags;
 }
@@ -942,27 +1002,46 @@ function loadTag(log: AnyLog): HTMLElement | null {
   const did = log.kind === 'barbell' ? log.last_set.load : (log as { load: number }).load;
   const d = did - ov.from;
   if (Math.abs(d) < 1e-9) return null;
-  return h('span', { class: 'tag warn' }, `Load ${d > 0 ? 'raised' : 'lowered'} ${kg(Math.abs(d))} kg`);
+  return h('span', { class: 'tag warn' }, `${kg(Math.abs(d))} kg ${d > 0 ? 'heavier' : 'lighter'} than planned`);
 }
 
-/** A logged item in a live session: one line of what was done and what it changed. */
+/** ui §38: the state of an exercise, as a mark at the start of its line. The words beside it say the same. */
+function mark(state: 'done' | 'skipped' | 'swapped' | 'open' | 'todo'): HTMLElement {
+  return h('span', { class: `mark ${state}`, 'aria-hidden': 'true' }, state === 'done' ? '✓' : state === 'skipped' ? '–' : state === 'swapped' ? '⇄' : '');
+}
+
+function logState(log: AnyLog): 'done' | 'skipped' | 'swapped' {
+  if (log.kind === 'skip' || (log.kind === 'fixed' && !log.done)) return 'skipped';
+  return log.kind === 'swap' ? 'swapped' : 'done';
+}
+
+/** A logged exercise, opened: what was done, what it changed, and the way to change it. */
 function doneItem(app: App, ctx: Ctx, name: string, step: ReplayStep, key: string, onChange: () => void): HTMLElement {
   const log = step.item.log;
-  const skipped = log.kind === 'skip' || (log.kind === 'fixed' && !log.done);
-  const swapped = log.kind === 'swap';
   const line = outcomeLine(step, ctx.config);
   return h(
     'div',
-    { class: `item done-item${skipped ? ' skipped' : ''}${swapped ? ' swapped' : ''}` },
-    itemHead(name, h('span', { class: skipped ? 'status skip' : 'status ok' }, skipped ? 'Skipped' : swapped ? 'Swapped' : 'Done')),
+    { class: `item done-item is-open ${logState(log)}` },
+    itemHead(name, undefined, () => { app.open.delete(`row|${key}`); ctx.rerender(); }),
     h('p', { class: 'did' }, didText(log, ctx.config)),
     line ? h('p', { class: 'outcome' }, line) : null,
     h('div', { class: 'tags' }, loadTag(log), ...correctedTags(step)),
-    h('div', { class: 'row tight' }, h('button', { type: 'button', class: 'quiet', onclick: onChange }, 'Change'), ...mathsToggle(app, ctx, `maths|${key}`, step)),
+    h('div', { class: 'row others' }, h('button', { type: 'button', class: 'quiet', onclick: onChange }, 'Change'), ...mathsToggle(app, ctx, `maths|${key}`, step)),
   );
 }
 
-const ROW_KINDS = new Set(['barbell', 'rdl', 'slot', 'fixed', 'explosive', 'skip', 'cmj', 'swap', 'phase_test']);
+/** A closed line in the session list. The name opens it; a done / not-done exercise can be ticked from here. */
+function closedItem(name: string, state: 'done' | 'skipped' | 'swapped' | 'todo', dose: string, outcome: string, onOpen: () => void, onDone?: () => void): HTMLElement {
+  return h(
+    'div',
+    { class: `item closed ${state}` },
+    mark(state),
+    h('div', { class: 'txt' }, h('h2', {}, h('button', { type: 'button', class: 'opener', 'aria-expanded': 'false', onclick: onOpen }, name)), dose ? h('p', { class: 'dt' }, dose) : null, outcome ? h('p', { class: 'oc' }, outcome) : null),
+    onDone ? h('button', { type: 'button', class: 'quick', 'aria-label': `Done: ${name}`, onclick: onDone }, 'Done') : null,
+  );
+}
+
+export const ROW_KINDS = new Set(['barbell', 'rdl', 'slot', 'fixed', 'explosive', 'skip', 'cmj', 'swap', 'phase_test']);
 
 /** The live session's entries for a slot. */
 function stepsFor(live: LiveView, slot: string): ReplayStep[] {
@@ -1004,19 +1083,19 @@ function singleCallout(app: App, ctx: Ctx, spec: Spec): HTMLElement | null {
   const key = `single|${spec.date}|${lift}`;
   const v = app.forms.get(key) ?? {};
   app.forms.set(key, v);
-  const why = spec.single.reason === 'boundary' ? 'a new block starts' : 'your last session disagreed with the training max';
+  const why = spec.single.reason === 'boundary' ? 'a new block starts' : "your last session didn't match your max";
   const err = app.errors.get(key);
   return h(
     'div',
     { class: 'callout warn' },
-    h('div', {}, h('strong', {}, 'Test single suggested'), ` because ${why}. ${ctx.config.text?.single ?? 'Work up to one clean rep with 1 to 2 left, then log the weight and how many you had left.'} Or skip it.`),
+    h('div', {}, h('strong', {}, 'Test single first'), `, because ${why}. ${ctx.config.text?.single ?? 'Work up to one clean rep with 1 to 2 left, then log the weight and how many you had left.'} Or skip it.`),
     singleFields(v, spec.load ?? 0, err !== undefined),
     h(
       'div',
       { class: 'row actions' },
       h('button', { type: 'button', class: 'primary', onclick: () => {
         if (v.single == null || v.rir == null) {
-          app.errors.set(key, v.single == null ? 'Enter the single.' : 'Choose how many reps you had left.');
+          app.errors.set(key, v.single == null ? 'Enter the weight of the single.' : 'Choose how many reps you had left.');
           return ctx.rerender();
         }
         app.forms.delete(key);
@@ -1045,7 +1124,7 @@ function singleRecord(app: App, ctx: Ctx, step: ReplayStep, date: IsoDate, key: 
     return h(
       'div',
       { class: 'callout info single-record' },
-      h('div', {}, h('strong', {}, 'Test single logged: '), `${kg(log.load)} kg with ${log.rir} left.${est} ${when}`),
+      h('div', {}, h('strong', {}, 'Test single: '), `${kg(log.load)} kg with ${log.rir} left.${est} ${when}`),
       h('div', { class: 'row tight' }, h('button', { type: 'button', class: 'quiet', onclick: () => {
         app.forms.set(openKey, { single: log.load, rir: log.rir });
         app.open.add(openKey);
@@ -1069,14 +1148,14 @@ function singleRecord(app: App, ctx: Ctx, step: ReplayStep, date: IsoDate, key: 
   return h(
     'div',
     { class: 'callout warn single-record' },
-    h('div', {}, h('strong', {}, `Change the ${name.toLowerCase()} test single`), '. Everything logged after it is worked out again.'),
+    h('div', {}, h('strong', {}, `Change the ${name.toLowerCase()} test single`), '. Everything after it is worked out again.'),
     singleFields(v, log.load, err !== undefined),
     h(
       'div',
       { class: 'row actions' },
       h('button', { type: 'button', class: 'primary', onclick: () => {
         if (v.single == null || v.rir == null) {
-          app.errors.set(openKey, v.single == null ? 'Enter the single.' : 'Choose how many reps you had left.');
+          app.errors.set(openKey, v.single == null ? 'Enter the weight of the single.' : 'Choose how many reps you had left.');
           return ctx.rerender();
         }
         send([{ op: 'replace', target: step.item.origin, entry: { kind: 'single', lift: log.lift, date: log.date, load: v.single, rir: v.rir } }]);
@@ -1122,11 +1201,11 @@ function singleStepFor(live: LiveView, lift: string): ReplayStep | undefined {
   return live.steps.filter((s) => s.item.log.kind === 'single' && (s.item.log as SingleLog).lift === lift).pop();
 }
 
-/** §14.2: one tickable set row. Ticking updates in place and starts the rest timer. */
-function tickRow(app: App, ctx: Ctx, key: string, index: number, text: string, slot: string, name: string): HTMLElement {
+/** §14.2, ui §40: one tickable set. Ticking updates in place and starts the rest timer. */
+function tickRow(app: App, ctx: Ctx, key: string, index: number, text: string, slot: string, name: string, detail = ''): HTMLElement {
   const on = (app.ticks.get(key) ?? [])[index] ?? false;
   const box = h('span', { class: 'box', 'aria-hidden': 'true' }, on ? '✓' : '');
-  const b = h('button', { type: 'button', class: `tick${on ? ' on' : ''}`, 'aria-pressed': String(on) }, box, h('span', {}, text));
+  const b = h('button', { type: 'button', class: `tick${on ? ' on' : ''}`, 'aria-pressed': String(on), ...(detail ? { 'aria-label': `${text}, ${detail}` } : {}) }, box, h('span', {}, text));
   b.addEventListener('click', () => {
     const now = !b.classList.contains('on');
     b.classList.toggle('on', now);
@@ -1142,130 +1221,183 @@ function countTicks(app: App, key: string, pick?: (i: number) => boolean): numbe
 }
 
 /** Earlier-set rows for an item: everything before the last set, whose numbers are logged. */
-function setRows(app: App, ctx: Ctx, spec: Spec, name: string, tk: string): { rows: HTMLElement[]; earlier: number; lastLabel?: string } {
+function setRows(app: App, ctx: Ctx, spec: Spec, name: string, tk: string): { rows: HTMLElement[]; earlier: number; lastLabel?: string; warm?: HTMLElement | undefined } {
   const rows: HTMLElement[] = [];
+  let warm: HTMLElement | undefined;
   const side = spec.per_side ? ' each side' : '';
   const sets = spec.sets ?? 0;
   if (spec.type === 'barbell') {
-    if (spec.ramp?.length) rows.push(tickRow(app, ctx, `${tk}|warm`, 0, `Warm-up ${spec.ramp.map((r) => `${kg(r.load)} × ${r.reps}`).join(' · ')}`, spec.slot, name));
+    if (spec.ramp?.length) warm = tickRow(app, ctx, `${tk}|warm`, 0, `Warm-up ${spec.ramp.map((r) => `${kg(r.load)} × ${r.reps}`).join(', ')}`, spec.slot, name);
     const earlier = Math.max(0, sets - 1);
     // v1.4: a range of sets (Block 2 doubles, 3 to 4) offers the extra set as optional; the last set is logged below.
     const rowsN = spec.sets_max !== undefined ? Math.max(earlier, spec.sets_max - 1) : earlier;
-    for (let i = 0; i < rowsN; i++) rows.push(tickRow(app, ctx, tk, i, `Set ${i + 1}${i >= earlier ? ' (optional)' : ''} · ${spec.load !== null ? `${kg(spec.load)} kg × ` : ''}${spec.reps ?? ''}`, spec.slot, name));
-    return { rows, earlier, lastLabel: spec.sets_max !== undefined ? `The last set (set ${sets} or ${spec.sets_max})` : `Set ${sets}, the last` };
+    for (let i = 0; i < rowsN; i++) rows.push(tickRow(app, ctx, tk, i, `Set ${i + 1}${i >= earlier ? ' (optional)' : ''}`, spec.slot, name, `${spec.load !== null ? `${kg(spec.load)} kg × ` : ''}${spec.reps ?? ''}`));
+    return { rows, earlier, warm, lastLabel: spec.sets_max !== undefined ? `The last set (set ${sets} or ${spec.sets_max})` : `Set ${sets}, the last` };
   }
   if (spec.type === 'rdl' || spec.type === 'slot') {
     const earlier = Math.max(0, sets - 1);
     const reps = spec.rep_range ? `${spec.rep_range[0]}–${spec.rep_range[1]}` : `${spec.reps ?? ''}`;
-    for (let i = 0; i < earlier; i++) rows.push(tickRow(app, ctx, tk, i, `Set ${i + 1} · ${spec.load !== null ? `${spec.slot === 'pull_up' && spec.load === 0 ? 'bodyweight' : `${kg(spec.load)} kg`} × ` : '× '}${reps}${side}`, spec.slot, name));
+    for (let i = 0; i < earlier; i++) rows.push(tickRow(app, ctx, tk, i, `Set ${i + 1}`, spec.slot, name, `${spec.load !== null ? `${spec.slot === 'pull_up' && spec.load === 0 ? 'bodyweight' : `${kg(spec.load)} kg`} × ` : ''}${reps}${side}`));
     return { rows, earlier, lastLabel: `Set ${sets}, the last` };
   }
   if (spec.type === 'fixed' || spec.type === 'explosive') {
     const n = spec.sets_max ?? sets;
-    const what = spec.reps !== undefined ? ` · ${spec.reps}${side}` : spec.secs !== undefined ? ` · ${spec.secs} s${side}` : '';
-    for (let i = 0; i < n; i++) rows.push(tickRow(app, ctx, tk, i, `Set ${i + 1}${i + 1 > sets ? ' (optional)' : ''}${what}`, spec.slot, name));
+    const what = spec.reps !== undefined ? `${spec.reps} reps${side}` : spec.secs !== undefined ? `${spec.secs} s${side}` : '';
+    for (let i = 0; i < n; i++) rows.push(tickRow(app, ctx, tk, i, `Set ${i + 1}${i + 1 > sets ? ' (optional)' : ''}`, spec.slot, name, what));
     return { rows, earlier: 0 };
   }
   return { rows, earlier: 0 };
 }
 
-interface LiveOpts {
-  /** §14.8: in a contrast block the grid holds the ticks. */
-  contrast?: { ticked: () => number };
+/** One line of the session list. */
+type Entry = { kind: 'warmup'; name: string; min?: number } | { kind: 'cmj' } | { kind: 'slot'; item: SessionSlotItem; group: number };
+
+/** A run of lines shown together: one template block. */
+interface Group {
+  label: string;
+  /** Items meant to be alternated, so they open together. */
+  pair: boolean;
+  entries: Entry[];
 }
 
-function liveItem(app: App, ctx: Ctx, live: LiveView, item: SessionSlotItem, lo: LiveOpts = {}): HTMLElement {
+/** ui §38: the session as groups of lines, in the order it is done; the jump test straight after the warm-up (§30). */
+function sessionGroups(s: Session): Group[] {
+  const groups: Group[] = [];
+  const hasCmj = s.pre.includes('cmj');
+  const warmIdx = s.blocks.findIndex((b) => b.items.some((it) => it.kind === 'warmup'));
+  if (hasCmj && warmIdx < 0) groups.push({ label: '', pair: false, entries: [{ kind: 'cmj' }] });
+  s.blocks.forEach((b, i) => {
+    const slots = b.items.filter((it) => it.kind === 'slot').length;
+    // After week 22 a superset can be left with one item (config v1.6): then it is a plain group.
+    const pair = (b.superset === true || b.contrast === true) && slots > 1;
+    const entries: Entry[] = b.items.map((it) => (it.kind === 'warmup' ? { kind: 'warmup', name: it.name, ...(b.min !== undefined && slots === 0 ? { min: b.min } : {}) } : { kind: 'slot', item: it, group: groups.length }));
+    if (hasCmj && i === warmIdx) entries.push({ kind: 'cmj' });
+    groups.push({ label: pair ? 'Superset: alternate the two' : '', pair, entries });
+  });
+  return groups;
+}
+
+const slotOfEntry = (e: Entry): string | undefined => (e.kind === 'slot' ? e.item.slot : e.kind === 'cmj' ? 'cmj' : undefined);
+
+/**
+ * ui §38: which exercises are open. The one the athlete tapped; else the one
+ * after the last logged; else the first with nothing logged. A superset opens
+ * as its pair, because its sets are ticked in turn.
+ */
+function openSlots(app: App, live: LiveView, groups: Group[]): Set<string> {
+  const order = groups.flatMap((g) => g.entries.map(slotOfEntry)).filter((x): x is string => x !== undefined);
+  const left = order.filter((x) => !itemLogged(live, x));
+  const f = app.focus && app.focus.key === live.key ? app.focus : null;
+  let target: string | undefined = left[0];
+  if (f && 'open' in f) {
+    if (f.open === null) return new Set();
+    if (left.includes(f.open)) target = f.open;
+  } else if (f) {
+    const at = order.indexOf(f.after);
+    target = left.includes(f.after) ? f.after : (order.slice(at + 1).find((x) => left.includes(x)) ?? left[0]);
+  }
+  if (target === undefined) return new Set();
+  const g = groups.find((x) => x.entries.some((e) => slotOfEntry(e) === target))!;
+  return new Set(g.pair ? g.entries.map(slotOfEntry).filter((x): x is string => x !== undefined && left.includes(x)) : [target]);
+}
+
+/** The correction controls of a logged item, shared by the exercises and the jump test. */
+function changeForm(app: App, ctx: Ctx, spec: Spec, last: ReplayStep, changeKey: string, date: IsoDate, name: string): HTMLElement {
+  const close = (): void => {
+    app.open.delete(changeKey);
+  };
+  const isCmj = spec.type === 'cmj';
+  return h(
+    'div',
+    { class: 'item is-open editing' },
+    itemHead(name, 'Changing what you logged'),
+    ...itemForm(app, ctx, spec, {
+      key: changeKey,
+      initial: last.item.log,
+      submitLabel: 'Check the change',
+      onSubmit: (logs) => {
+        close();
+        ctx.previewCorrection(date, replaceActions(last, logs));
+      },
+      ...(isCmj
+        ? {}
+        : {
+            onSkip: (reason?: SkipReason) => {
+              close();
+              ctx.previewCorrection(date, [{ op: 'replace', target: last.item.origin, entry: { kind: 'skip', slot: spec.slot, date, ...(reason ? { reason } : {}) } }]);
+            },
+            onSwap: (log: AnyLog) => {
+              close();
+              ctx.previewCorrection(date, [{ op: 'replace', target: last.item.origin, entry: log }]);
+            },
+          }),
+      onRemove: () => {
+        close();
+        ctx.previewCorrection(date, [{ op: 'remove', target: last.item.origin }]);
+      },
+      onCancel: () => {
+        close();
+        ctx.rerender();
+      },
+    }),
+  );
+}
+
+/** ui §39: "Last time", and the way into everything logged for the exercise. Nothing for a plain done / not-done item. */
+function lastTime(ctx: Ctx, slot: string, date: IsoDate, position?: Position): HTMLElement | null {
+  const prev = lastLogged(ctx.history, slot, date, position);
+  if (!prev) return null;
+  const log = prev.item.log;
+  if (log.kind === 'fixed' && log.value === undefined) return null;
+  const label = position !== undefined ? `Last ${POSITION_LABEL[position].toLowerCase()}` : 'Last time';
+  const text = h('span', {}, h('strong', {}, `${label}: `), `${shortDid(log, ctx.config)}, ${prettyDate(log.date)}`);
+  if (log.kind === 'fixed') return h('p', { class: 'last' }, text);
+  return h('button', { type: 'button', class: 'last', onclick: () => ctx.openLift(slot) }, text, chevron());
+}
+
+/** The open exercise: weight, what to do, sets, and the form. */
+function openItem(app: App, ctx: Ctx, live: LiveView, item: SessionSlotItem): HTMLElement {
   const date = live.date;
   const name = displayName(item.slot, ctx.config);
   const key = `live|${live.key}|${item.slot}`;
-  const changeKey = `change|${live.key}|${item.slot}`;
   const spec = specFromLive(item, date, ctx.config, ctx.boxCm);
-  const mine = stepsFor(live, item.slot);
-  const last = mine[mine.length - 1];
   // v1.8 §32: a test single logged today shows with a Change control, before or after the work sets.
-  const sstep = spec.type === 'barbell' && !lo.contrast ? singleStepFor(live, item.slot) : undefined;
-  const srec = sstep ? singleRecord(app, ctx, sstep, date, `${live.key}|${item.slot}`) : null;
-
-  if (last && !app.open.has(changeKey)) {
-    const done = doneItem(app, ctx, name, last, key, () => {
-      app.open.add(changeKey);
-      ctx.rerender();
-    });
-    if (srec) done.insertBefore(srec, done.children[1] ?? null);
-    return done;
-  }
-  if (last) {
-    const box = h('div', { class: 'item editing' }, itemHead(name, 'Changing what you logged'));
-    box.append(
-      ...itemForm(app, ctx, spec, {
-        key: changeKey,
-        initial: last.item.log,
-        submitLabel: 'Check the change',
-        onSubmit: (logs) => {
-          app.open.delete(changeKey);
-          ctx.previewCorrection(date, replaceActions(last, logs));
-        },
-        onSkip: (reason) => {
-          app.open.delete(changeKey);
-          ctx.previewCorrection(date, [{ op: 'replace', target: last.item.origin, entry: { kind: 'skip', slot: item.slot, date, ...(reason ? { reason } : {}) } }]);
-        },
-        onSwap: (log) => {
-          app.open.delete(changeKey);
-          ctx.previewCorrection(date, [{ op: 'replace', target: last.item.origin, entry: log }]);
-        },
-        onRemove: () => {
-          app.open.delete(changeKey);
-          ctx.previewCorrection(date, [{ op: 'remove', target: last.item.origin }]);
-        },
-        onCancel: () => {
-          app.open.delete(changeKey);
-          ctx.rerender();
-        },
-      }),
-    );
-    return box;
-  }
-
-  const right = spec.type === 'barbell' && spec.position !== undefined ? `${POSITION_LABEL[spec.position]} · ${POSITION_PCT[spec.position]}` : spec.type === 'barbell' && spec.pct !== undefined ? `${Math.round(spec.pct * 90)}% of max` : undefined;
-  const box = h('div', { class: 'item' }, itemHead(name, right));
+  const sstep = spec.type === 'barbell' ? singleStepFor(live, item.slot) : undefined;
+  const right = spec.type === 'barbell' && spec.position !== undefined ? `${POSITION_LABEL[spec.position]}, ${POSITION_PCT[spec.position]}` : spec.type === 'barbell' && spec.pct !== undefined ? `${Math.round(spec.pct * 90)}% of max` : undefined;
+  const box = h('div', { class: 'item is-open' }, itemHead(name, right, () => ctx.focusSlot(null)));
   const tags = tissueTags(ctx.history, app.today, item.slot, ctx.config);
   if (tags.length) box.append(h('div', { class: 'tags' }, ...tags.map((t) => h('span', { class: 'tag warn' }, t))));
   if (spec.refer) {
-    box.append(h('p', { class: 'refer' }, `Ask the coach: ${spec.refer}`));
+    box.append(h('p', { class: 'refer' }, `Ask your coach: ${spec.refer}`));
     return box;
   }
   // A.17: a skipped single is gone for the day; before v1.8 its callout stayed until the lift was logged.
-  const single = spec.type === 'barbell' && !lo.contrast && !singleSkipped(live, item.slot) ? singleCallout(app, ctx, spec) : null;
+  const single = spec.type === 'barbell' && !singleSkipped(live, item.slot) ? singleCallout(app, ctx, spec) : null;
   if (single) box.append(single);
-  if (srec) box.append(srec);
-  else if (spec.singleTaken) box.append(h('div', { class: 'callout info' }, 'Single logged. Straight sets today from the new training max.'));
-  if (spec.forced) box.append(h('div', { class: 'callout info' }, 'Two sessions down in a row: light day, two sets.'));
+  if (sstep) box.append(singleRecord(app, ctx, sstep, date, `${live.key}|${item.slot}`));
+  else if (spec.singleTaken) box.append(h('div', { class: 'callout info' }, 'Test single done. Straight sets today, from the new max.'));
+  if (spec.forced) box.append(h('div', { class: 'callout info' }, 'Two sessions down in a row, so this is a light day: two sets.'));
   box.append(rxLine(spec));
-  if (spec.type === 'slot' && spec.pending) box.append(h('div', { class: 'callout info' }, h('strong', {}, `Go ${spec.pending} ${spec.incText}`), ' this session. Log whatever you lift.'));
-  const ins = instruction(spec, ctx.config);
-  if (ins) box.append(h('p', { class: 'sub' }, ins));
+  if (spec.type === 'slot' && spec.pending) box.append(h('div', { class: 'callout info' }, h('strong', {}, `Go ${spec.pending} ${spec.incText}`), ' today, and log whatever you lift.'));
+  const g = guidance(spec, ctx.config);
   if (spec.note) box.append(h('p', { class: 'sub item-note' }, spec.note));
-  const prev = lastLogged(ctx.history, item.slot, date, spec.type === 'barbell' ? spec.position : undefined);
-  if (prev) {
-    const label = spec.type === 'barbell' && spec.position !== undefined ? `Last ${POSITION_LABEL[spec.position].toLowerCase()}` : 'Last time';
-    box.append(h('p', { class: 'last' }, `${label} (${prettyDate(prev.item.log.date)}): ${didText(prev.item.log, ctx.config)}`));
-  }
+  if (g.rule) box.append(h('p', { class: 'sub rule' }, g.rule));
+  if (g.how) box.append(h('details', { class: 'how', open: lastLogged(ctx.history, item.slot, date) === undefined }, h('summary', {}, 'How to do it'), h('p', { class: 'sub' }, g.how)));
+  const prev = lastTime(ctx, item.slot, date, spec.type === 'barbell' ? spec.position : undefined);
+  if (prev) box.append(prev);
   const tk = `${live.key}|${item.slot}`;
-  let earlier = 0;
-  if (!lo.contrast) {
-    const sr = setRows(app, ctx, spec, name, tk);
-    earlier = sr.earlier;
-    if (sr.rows.length) box.append(h('div', { class: 'sets-list' }, ...sr.rows));
-    if (sr.lastLabel && (spec.type === 'barbell' || spec.type === 'rdl' || spec.type === 'slot')) box.append(h('p', { class: 'lastset' }, sr.lastLabel));
-  } else if (spec.type === 'barbell' && spec.ramp?.length) {
-    box.append(h('div', { class: 'sets-list' }, tickRow(app, ctx, `${tk}|warm`, 0, `Warm-up ${spec.ramp.map((r) => `${kg(r.load)} × ${r.reps}`).join(' · ')}`, spec.slot, name)));
-  }
+  const sr = setRows(app, ctx, spec, name, tk);
+  if (sr.warm) box.append(h('div', { class: 'warm-row' }, sr.warm));
+  if (sr.rows.length) box.append(h('div', { class: `sets-list${sr.rows.length === 4 ? ' four' : ''}` }, ...sr.rows));
+  if (sr.lastLabel && (spec.type === 'barbell' || spec.type === 'rdl' || spec.type === 'slot')) box.append(h('p', { class: 'lastset' }, sr.lastLabel));
   box.append(
     ...itemForm(app, ctx, spec, {
       key,
       submitLabel: spec.type === 'fixed' ? 'Done' : 'Log',
-      // A range of sets counts the ticked earlier sets plus the last one (v1.4); a contrast grid counts rounds.
-      ...(lo.contrast ? { ticked: lo.contrast.ticked } : { ticksKey: tk, earlierSets: earlier, ticked: () => countTicks(app, tk) + (spec.sets_max !== undefined && spec.type !== 'fixed' && spec.type !== 'explosive' ? 1 : 0) }),
+      // A range of sets counts the ticked earlier sets plus the last one (v1.4).
+      ticksKey: tk,
+      earlierSets: sr.earlier,
+      ticked: () => countTicks(app, tk) + (spec.sets_max !== undefined && spec.type !== 'fixed' && spec.type !== 'explosive' ? 1 : 0),
       preview: spec.type === 'barbell',
       onSubmit: (logs) => ctx.logLive(logs, name),
       onSkip: (reason) => ctx.logLive([{ kind: 'skip', slot: item.slot, date, ...(reason ? { reason } : {}) }], `${name} skipped`),
@@ -1275,186 +1407,102 @@ function liveItem(app: App, ctx: Ctx, live: LiveView, item: SessionSlotItem, lo:
   return box;
 }
 
-function kickerFor(b: SessionBlock, index: number): string {
-  if (b.contrast) return `Contrast: heavy set, then jump${b.rounds ? ` · ${Array.isArray(b.rounds) ? b.rounds.join('–') : b.rounds} rounds` : ''}`;
-  // After week 22 a superset can be left with one item (config v1.6): then it is a plain block.
-  if (b.superset && b.items.filter((it) => it.kind === 'slot').length > 1) return 'Superset: alternate the two';
-  return `Block ${index}`;
-}
-
-function blockCard(config: ProgrammeConfig, b: SessionBlock, index: number, render: (it: SessionSlotItem) => HTMLElement): HTMLElement {
-  const onlyWarmup = b.items.every((it) => it.kind === 'warmup');
-  const text = warmupText(config);
-  const warm = (name: string): HTMLElement[] => [h('p', { class: 'warm' }, WARMUP_NAMES[name] ?? name.replace(/_/g, ' ')), ...(text ? [h('p', { class: 'sub warm-text' }, text)] : [])];
-  if (onlyWarmup) {
-    return h('section', { class: 'card warmup-card' }, ...b.items.flatMap((it) => (it.kind === 'warmup' ? [itemHead(WARMUP_NAMES[it.name] ?? it.name.replace(/_/g, ' '), b.min !== undefined ? `${b.min} min` : undefined), ...(text ? [h('p', { class: 'sub warm-text' }, text)] : [])] : [])));
-  }
-  return h(
-    'section',
-    { class: 'card focus' },
-    h('div', { class: 'head' }, h('span', { class: 'kicker' }, kickerFor(b, index)), b.min !== undefined ? h('span', { class: 'tag' }, `${b.min} min`) : null),
-    ...b.items.flatMap((it) => (it.kind === 'warmup' ? warm(it.name) : [render(it)])),
-  );
-}
-
-function cmjLive(app: App, ctx: Ctx, live: LiveView): HTMLElement {
+/** The open jump test. */
+function openJumpTest(app: App, ctx: Ctx, live: LiveView): HTMLElement {
   const date = live.date;
-  const mine = stepsFor(live, 'cmj');
-  const last = mine[mine.length - 1];
-  const key = `live|${live.key}|cmj`;
-  const changeKey = `change|${live.key}|cmj`;
-  if (last && !app.open.has(changeKey)) return h('section', { class: 'card' }, doneItem(app, ctx, 'Jump test', last, key, () => { app.open.add(changeKey); ctx.rerender(); }));
   const spec: Spec = { slot: 'cmj', type: 'cmj', date, load: null };
-  const box = h('section', { class: 'card' }, h('div', { class: 'item' }, itemHead('Jump test', (ctx.config.text?.cmj_when ?? 'Before the warm-up').toLowerCase()), h('p', { class: 'sub' }, instruction(spec, ctx.config))));
-  const inner = box.firstElementChild as HTMLElement;
-  if (last) {
-    inner.append(...itemForm(app, ctx, spec, {
-      key: changeKey,
-      initial: last.item.log,
-      submitLabel: 'Check the change',
-      onSubmit: (logs) => { app.open.delete(changeKey); ctx.previewCorrection(date, replaceActions(last, logs)); },
-      onRemove: () => { app.open.delete(changeKey); ctx.previewCorrection(date, [{ op: 'remove', target: last.item.origin }]); },
-      onCancel: () => { app.open.delete(changeKey); ctx.rerender(); },
-    }));
-  } else {
-    inner.append(...itemForm(app, ctx, spec, {
-      key,
+  const box = h('div', { class: 'item is-open' }, itemHead('Jump test', (ctx.config.text?.cmj_when ?? 'Before the warm-up').toLowerCase(), () => ctx.focusSlot(null)), h('p', { class: 'sub rule' }, guidance(spec, ctx.config).rule));
+  const prev = lastTime(ctx, 'cmj', date);
+  if (prev) box.append(prev);
+  box.append(
+    ...itemForm(app, ctx, spec, {
+      key: `live|${live.key}|cmj`,
       submitLabel: 'Log',
       onSubmit: (logs) => ctx.logLive(logs, 'Jump test'),
       onSkip: (reason) => ctx.logLive([{ kind: 'skip', slot: 'cmj', date, ...(reason ? { reason } : {}) }], 'Jump test skipped'),
-    }));
-  }
+    }),
+  );
   return box;
 }
 
-/** §14.8: a contrast block as a grid of rounds, one tick per item, then each item logs once. */
-function contrastBlock(app: App, ctx: Ctx, live: LiveView, b: SessionBlock, index: number): HTMLElement {
-  const items = b.items.filter((it): it is SessionSlotItem => it.kind === 'slot');
-  const [lo, hi] = Array.isArray(b.rounds) ? b.rounds : [b.rounds ?? 3, b.rounds ?? 3];
-  const gk = `${live.key}|b${index}`;
-  const grid = h('div', { class: 'grid' });
-  for (let r = 0; r < hi; r++) {
-    const row = h('div', { class: 'grid-row' }, h('span', { class: 'lab' }, `Round ${r + 1}${r + 1 > lo ? ' (optional)' : ''}`));
-    items.forEach((it, i) => {
-      const t = it.template;
-      const reps = it.prescription.kind === 'lift' || it.prescription.kind === 'slot' ? it.prescription.reps : t.reps;
-      const short = it.slot === 'pull_up' ? 'Pull-up' : displayName(it.slot, ctx.config);
-      row.append(tickRow(app, ctx, gk, r * items.length + i, `${short}${reps !== undefined ? ` × ${reps}` : ''}`, it.slot, displayName(it.slot, ctx.config)));
-    });
-    grid.append(row);
+/** What a logged line says it changed: only where a number moved or may move next time. */
+function rowOutcome(step: ReplayStep, config: ProgrammeConfig): string {
+  const k = step.item.log.kind;
+  return k === 'barbell' || k === 'rdl' || k === 'slot' || k === 'explosive' ? outcomeLine(step, config) : '';
+}
+
+/** ui §38: one line of the session list: to do, open, logged, or logged and opened. */
+function entryRow(app: App, ctx: Ctx, live: LiveView, e: Entry, open: Set<string>, plan: Map<string, PlanItem>): HTMLElement {
+  if (e.kind === 'warmup') {
+    const text = ctx.config.text?.warmup;
+    const name = WARMUP_NAMES[e.name] ?? e.name.replace(/_/g, ' ');
+    return h('details', { class: 'item warmup', open: !live.group }, h('summary', {}, h('h2', {}, name), e.min !== undefined ? h('span', { class: 'meta' }, `${e.min} min`) : null), text ? h('p', { class: 'sub warm-text' }, text) : null);
   }
-  const cols = items.length;
-  // A test single comes before the rounds, so its callout sits above the grid.
-  const lift = items.find((it) => it.prescription.kind === 'lift');
-  const liftLogged = lift ? itemLogged(live, lift.slot) : true;
-  const single = lift && !liftLogged && !singleSkipped(live, lift.slot) ? singleCallout(app, ctx, specFromLive(lift, live.date, ctx.config)) : null;
-  return h(
-    'section',
-    { class: 'card focus' },
-    h('div', { class: 'head' }, h('span', { class: 'kicker' }, kickerFor(b, index)), b.min !== undefined ? h('span', { class: 'tag' }, `${b.min} min`) : null),
-    single,
-    h('p', { class: 'sub' }, `Tick each item as you finish it in a round. Stop after round ${lo} or go to ${hi}; then log each item once below.`),
-    grid,
-    ...items.map((it, i) => liveItem(app, ctx, live, it, { contrast: { ticked: () => countTicks(app, gk, (k) => k % cols === i) } })),
-  );
+  const slot = slotOfEntry(e)!;
+  const name = e.kind === 'cmj' ? 'Jump test' : displayName(slot, ctx.config);
+  const steps = stepsFor(live, slot);
+  const last = steps[steps.length - 1];
+  const key = `live|${live.key}|${slot}`;
+  if (last) {
+    const changeKey = `change|${live.key}|${slot}`;
+    if (app.open.has(changeKey)) return changeForm(app, ctx, e.kind === 'cmj' ? { slot: 'cmj', type: 'cmj', date: live.date, load: null } : specFromLive(e.item, live.date, ctx.config, ctx.boxCm), last, changeKey, live.date, name);
+    const rowKey = `row|${key}`;
+    if (!app.open.has(rowKey)) return closedItem(name, logState(last.item.log), didText(last.item.log, ctx.config), rowOutcome(last, ctx.config), () => { app.open.add(rowKey); ctx.rerender(); });
+    const done = doneItem(app, ctx, name, last, key, () => { app.open.add(changeKey); ctx.rerender(); });
+    const sstep = singleStepFor(live, slot);
+    if (sstep) done.insertBefore(singleRecord(app, ctx, sstep, live.date, `${live.key}|${slot}`), done.children[1] ?? null);
+    return done;
+  }
+  if (open.has(slot)) return e.kind === 'cmj' ? openJumpTest(app, ctx, live) : openItem(app, ctx, live, e.item);
+  const p = plan.get(slot);
+  const dose = e.kind === 'cmj' ? (ctx.config.text?.cmj_when ?? 'Before the warm-up') : p ? planLine(p, ctx.boxCm) : '';
+  const quick = e.kind === 'slot' && e.item.log_kind === 'fixed';
+  return closedItem(name, 'todo', dose, '', () => ctx.focusSlot(slot), quick ? () => ctx.logLive([{ kind: 'fixed', slot, date: live.date, done: true }], name) : undefined);
 }
 
-/** A finished block, one line per item (§14.1). Tapping opens it. */
-function doneCard(ctx: Ctx, live: LiveView, b: SessionBlock, index: number): HTMLElement {
-  const rows = b.items.filter((it): it is SessionSlotItem => it.kind === 'slot').map((it) => {
-    const steps = stepsFor(live, it.slot);
-    const st = steps[steps.length - 1]!;
-    const log = st.item.log;
-    const skipped = log.kind === 'skip' || (log.kind === 'fixed' && !log.done);
-    const line = outcomeLine(st, ctx.config);
-    return h('div', { class: `line${skipped ? ' skipped' : ''}` }, h('span', { class: 'mark', 'aria-hidden': 'true' }, skipped ? '–' : '✓'), h('span', { class: 'nm' }, displayName(it.slot, ctx.config)), h('span', { class: 'dt' }, didText(log, ctx.config)), line ? h('span', { class: 'oc' }, line) : null);
-  });
-  return h(
-    'section',
-    { class: 'card compact-card done-card', role: 'button', tabindex: '0', 'aria-label': `${kickerFor(b, index)}, done. Open to change.`, onclick: () => ctx.focusBlock(index) },
-    h('div', { class: 'head' }, h('span', { class: 'kicker' }, kickerFor(b, index)), h('span', { class: 'status ok' }, 'Done')),
-    ...rows,
-  );
-}
-
-/** A block still to come, with each item's plan (§14.1). Tapping opens it. */
-function nextCard(ctx: Ctx, live: LiveView, b: SessionBlock, index: number, plan: Map<string, PlanItem>): HTMLElement {
-  const rows = b.items.filter((it): it is SessionSlotItem => it.kind === 'slot').map((it) => {
-    const p = plan.get(it.slot);
-    const logged = itemLogged(live, it.slot);
-    return h('div', { class: 'line' }, h('span', { class: 'mark', 'aria-hidden': 'true' }, logged ? '✓' : ''), h('span', { class: 'nm' }, displayName(it.slot, ctx.config)), h('span', { class: 'dt' }, p ? planLine(p, ctx.boxCm) : ''));
-  });
-  return h(
-    'section',
-    { class: 'card compact-card next-card', role: 'button', tabindex: '0', 'aria-label': `${kickerFor(b, index)}. Open.`, onclick: () => ctx.focusBlock(index) },
-    h('div', { class: 'head' }, h('span', { class: 'kicker' }, `Up next · ${kickerFor(b, index)}`), b.min !== undefined ? h('span', { class: 'tag' }, `${b.min} min`) : null),
-    ...rows,
-  );
-}
-
-/** §14.1: one block open; done blocks one line per item; later blocks as "Up next". */
-function liveBody(app: App, ctx: Ctx, live: LiveView, s: Session): HTMLElement[] {
-  const out: HTMLElement[] = [];
+/** ui §38: the session as one list. */
+function runSheet(app: App, ctx: Ctx, live: LiveView, s: Session): HTMLElement {
+  const groups = sessionGroups(s);
+  const open = openSlots(app, live, groups);
   const plan = new Map(planSnapshot(s, ctx.config).items.map((i) => [i.slot, i] as const));
-  const slotsOf = (b: SessionBlock) => b.items.filter((it): it is SessionSlotItem => it.kind === 'slot');
-  const blockDone = (b: SessionBlock) => slotsOf(b).length > 0 && slotsOf(b).every((it) => itemLogged(live, it.slot));
-  const hasCmj = s.pre.includes('cmj');
-  const cmjDone = itemLogged(live, 'cmj');
-  // 0 = the jump test, 1..n = a block, -1 = everything logged.
-  // ui §30 (v1.7): the jump test sits straight after the warm-up block; a slotted
-  // warm-up block (the Spanish squat holds) comes first.
-  const warmIdx = s.blocks.findIndex((b) => b.items.some((it) => it.kind === 'warmup'));
-  const leadOpen = s.blocks.slice(0, warmIdx + 1).findIndex((b) => slotsOf(b).length > 0 && !blockDone(b));
-  let focus: number;
-  if (app.focus && app.focus.key === live.key) focus = app.focus.block;
-  else if (leadOpen >= 0) focus = leadOpen + 1;
-  else if (hasCmj && !cmjDone) focus = 0;
-  else {
-    const i = s.blocks.findIndex((b) => slotsOf(b).length > 0 && !blockDone(b));
-    focus = i === -1 ? -1 : i + 1;
-  }
-  // While a session is live the next-session heading is gone, so the time line goes here (v1.4 §18).
-  if (live.group) {
-    const t = minutesText(ctx.config, s.target_min, s.audit_trims);
-    out.push(h('p', { class: 'sub session-time' }, `${t.charAt(0).toUpperCase()}${t.slice(1)}.`));
-  }
-  const note = sessionNote(ctx, s);
-  if (note) out.push(note);
-  if (ctx.sessionCheck !== undefined) out.push(sessionCheckCard(app, ctx, ctx.sessionCheck));
-  if (hasCmj && warmIdx < 0) out.push(cmjLive(app, ctx, live));
-  s.blocks.forEach((b, i) => {
-    const index = i + 1;
-    if (slotsOf(b).length === 0) out.push(blockCard(ctx.config, b, index, () => h('div')));
-    else if (index === focus) out.push(b.contrast ? contrastBlock(app, ctx, live, b, index) : blockCard(ctx.config, b, index, (it) => liveItem(app, ctx, live, it)));
-    else if (blockDone(b)) out.push(doneCard(ctx, live, b, index));
-    else out.push(nextCard(ctx, live, b, index, plan));
-    if (hasCmj && i === warmIdx) out.push(cmjLive(app, ctx, live));
-  });
-  return out;
+  return h(
+    'div',
+    { class: 'run-sheet' },
+    ...groups.map((g) =>
+      h('section', { class: `group${g.pair ? ' pair-group' : ''}` }, g.label ? h('p', { class: 'group-label' }, g.label) : null, ...g.entries.map((e) => entryRow(app, ctx, live, e, open, plan))),
+    ),
+  );
+}
+
+/** ui §38: the exercises of a session in order, with what has happened to each. */
+function sessionStates(live: LiveView, s: Session): ('done' | 'skipped' | 'swapped' | 'todo')[] {
+  return sessionGroups(s)
+    .flatMap((g) => g.entries.map(slotOfEntry))
+    .filter((x): x is string => x !== undefined)
+    .map((slot) => {
+      const steps = stepsFor(live, slot);
+      const last = steps[steps.length - 1];
+      return last ? logState(last.item.log) : 'todo';
+    });
+}
+
+/** ui §38: one segment per exercise. The sentence beside it says the same in words. */
+function progress(states: ('done' | 'skipped' | 'swapped' | 'todo')[]): HTMLElement {
+  return h('div', { class: 'progress', 'aria-hidden': 'true' }, ...states.map((x) => h('span', { class: x === 'swapped' ? 'done' : x })));
 }
 
 /** §4.4: the next session, read-only, after a session has finished today. */
 function nextReadOnly(ctx: Ctx, s: Session): HTMLElement[] {
   const snap = planSnapshot(s, ctx.config);
-  const out: HTMLElement[] = [];
   const rows: HTMLElement[] = [];
   if (s.pre.includes('cmj')) rows.push(h('div', { class: 'line' }, h('span', { class: 'nm' }, 'Jump test'), h('span', { class: 'dt' }, ctx.config.text?.cmj_when ?? 'Before the warm-up')));
   for (const it of snap.items) rows.push(h('div', { class: 'line' }, h('span', { class: 'nm' }, displayName(it.slot, ctx.config)), h('span', { class: 'dt' }, planLine(it, ctx.boxCm))));
-  out.push(h('div', { class: 'plan-lines' }, ...rows));
-  const note = sessionNote(ctx, s);
-  if (note) out.push(note);
-  return out;
+  return [h('div', { class: 'plan-lines' }, ...rows)];
 }
 
 // ---------------------------------------------------------------------
-// Today (§3)
+// Today (§3, ui §38)
 // ---------------------------------------------------------------------
-
-function weekTypeOfSession(s: SessionResult | undefined): string | undefined {
-  if (!s || s.kind !== 'session') return undefined;
-  const lift = s.blocks.flatMap((b) => b.items).find((it): it is SessionSlotItem => it.kind === 'slot' && it.prescription.kind === 'lift');
-  return lift && lift.prescription.kind === 'lift' && lift.prescription.position !== undefined ? POSITION_LABEL[lift.prescription.position] : undefined;
-}
 
 /** §9: the unfinished-session card. */
 function unfinishedCard(ctx: Ctx, u: NonNullable<Ctx['unfinished']>): HTMLElement {
@@ -1464,30 +1512,27 @@ function unfinishedCard(ctx: Ctx, u: NonNullable<Ctx['unfinished']>): HTMLElemen
   return h(
     'section',
     { class: 'card attention unfinished' },
-    h('h2', {}, `${prettyDate(g.date)}'s ${day} isn't finished`),
-    h('p', { class: 'sub' }, `${countsText(u.view.counts)}${at ? ` · started ${at}` : ''}. Carry on to log the rest into ${weekdayName(g.date)}'s session, or close it.`),
-    h('div', { class: 'row actions' }, h('button', { type: 'button', class: 'primary', onclick: ctx.carryOn }, 'Carry on'), h('button', { type: 'button', onclick: ctx.closeIt }, 'Close it')),
-    h('p', { class: 'sub' }, 'Carry on is open until the end of today.'),
+    h('h2', {}, `You didn't finish ${prettyDate(g.date)}'s ${day}`),
+    h('p', { class: 'sub' }, `${countsText(u.view.counts)}${at ? `, started ${at}` : ''}. Anything you add goes into ${weekdayName(g.date)}'s session. You can add to it until the end of today.`),
+    h('div', { class: 'row actions' }, h('button', { type: 'button', class: 'primary', onclick: ctx.carryOn }, 'Carry on'), h('button', { type: 'button', onclick: ctx.closeIt }, 'Finish it')),
   );
 }
 
 /**
  * §20 (v1.4): the session-start tendon question, at the top of every
  * session, Day 1 and Day 2. No is one tap; site and score only after Yes.
- * It never blocks logging: the items below stay live while it is open.
+ * Neither answer is pre-emphasised (ui §38). It never blocks logging: the items below stay live while it is open.
  */
 function sessionCheckCard(app: App, ctx: Ctx, forDate: IsoDate): HTMLElement {
   const prompt = ctx.config.tissue_check?.prompt ?? 'Any tendon pain above 3/10 in the last 48 hours?';
   const key = `scheck|${forDate}`;
-  const head = h('div', { class: 'head' }, h('span', { class: 'kicker' }, 'Before you start'));
   if (!app.open.has(key)) {
     return h(
       'section',
       { class: 'card session-check' },
-      head,
       h('h2', {}, prompt),
-      h('div', { class: 'row actions' },
-        h('button', { type: 'button', class: 'primary', onclick: () => ctx.saveSessionCheck(forDate, false) }, 'No'),
+      h('div', { class: 'row even' },
+        h('button', { type: 'button', onclick: () => ctx.saveSessionCheck(forDate, false) }, 'No'),
         h('button', { type: 'button', onclick: () => { app.open.add(key); ctx.rerender(); } }, 'Yes'),
       ),
     );
@@ -1500,9 +1545,8 @@ function sessionCheckCard(app: App, ctx: Ctx, forDate: IsoDate): HTMLElement {
   return h(
     'section',
     { class: 'card session-check' },
-    head,
     h('h2', {}, prompt),
-    h('p', { class: 'sub' }, 'Which site, and how bad? 0 is nothing at all.'),
+    h('p', { class: 'sub' }, 'Where, and how bad? 0 is nothing at all.'),
     h('div', { class: 'fields' }, field('Patellar tendon', 'patellar'), field('Gluteal tendon', 'gluteal'), field('Left shoulder', 'shoulder')),
     err ? h('p', { class: 'err' }, err) : null,
     h('div', { class: 'row actions' },
@@ -1523,18 +1567,23 @@ function sessionCheckCard(app: App, ctx: Ctx, forDate: IsoDate): HTMLElement {
 }
 
 /**
- * §18 (v1.4): the running-long note, on every session. Display only.
- * v1.6 §28: the note for the session's own day when the config has one,
- * and the short-session list under it (not in the taper).
+ * §18 (v1.4), v1.6 §28, ui §38: the running-long line for the session's own
+ * day and the short-session list under it (not in the taper), folded behind
+ * one question. Display only.
  */
-function sessionNote(ctx: Ctx, s: Session): HTMLElement | null {
+function sessionNote(app: App, ctx: Ctx, s: Session): HTMLElement | null {
   const text = ctx.config.text ?? {};
   // v1.13 (ui §36): a block may carry its own lines, keyed by its mesocycle id (session_note_day2_M2); otherwise the shared line.
   const own = (key: string): string | undefined => text[`${key}_${s.mesocycle}`] ?? text[key];
   const t = own(`session_note_day${s.day}`) ?? text.session_note;
   const short = s.mesocycle === 'TAPER' ? undefined : own(`short_day${s.day}`);
   if (!t && !short) return null;
-  return h('div', { class: 'session-note' }, t ? h('p', { class: 'sub' }, t) : null, short ? h('p', { class: 'sub short-day' }, short) : null);
+  const el = h('details', { class: 'session-note', open: app.open.has('short-note') }, h('summary', {}, 'Short on time?'), short ? h('p', { class: 'sub short-day' }, short) : null, t ? h('p', { class: 'sub' }, t) : null);
+  el.addEventListener('toggle', () => {
+    if (el.open) app.open.add('short-note');
+    else app.open.delete('short-note');
+  });
+  return el;
 }
 
 /**
@@ -1546,158 +1595,173 @@ function tissueCard(_app: App, ctx: Ctx): HTMLElement | null {
   return h(
     'section',
     { class: 'card protocol' },
-    h('div', { class: 'head' }, h('span', { class: 'kicker' }, 'Above 3/10 today: your flare protocol')),
+    h('h2', {}, 'Above 3/10 today: your flare protocol'),
     h('p', {}, FLARE_PROTOCOL),
-    h('p', { class: 'sub' }, 'Recorded only; the app changes no load for it. Adjust today with the coach in mind.'),
+    h('p', { class: 'sub' }, "The app doesn't change any weights for this. You decide what to do today."),
   );
 }
 
-function sessionLabel(ctx: Ctx, g: SessionGroup): string {
-  const v = ctx.recordOf(g);
-  if (!v.plan) return `${g.steps.filter((s) => ROW_KINDS.has(s.item.log.kind)).length} logged`;
-  return `Day ${v.day} · ${countsText(v.counts)}`;
-}
-
-function sessionTags(ctx: Ctx, g: SessionGroup): HTMLElement[] {
-  const v = ctx.recordOf(g);
-  const tags: HTMLElement[] = [];
-  if (ctx.isOpen(g)) tags.push(h('span', { class: 'tag warn' }, 'Not finished'));
-  if (v.rows.some((r) => r.twice)) tags.push(h('span', { class: 'tag' }, 'Logged twice'));
-  return tags;
-}
-
-/** §11: one row per session; tapping opens its record. */
-function sessionRow(ctx: Ctx, g: SessionGroup): HTMLElement {
-  const tags = sessionTags(ctx, g);
-  return h(
-    'button',
-    { type: 'button', class: 'session-row', onclick: () => ctx.openRecord(g.id) },
-    h('span', { class: 'txt' }, h('span', { class: 'd' }, prettyDate(g.date)), h('span', { class: 'muted' }, sessionLabel(ctx, g))),
-    tags.length ? h('span', { class: 'tags' }, ...tags) : null,
-    chevron(),
-  );
-}
-
-/** §11: History, grouped by programme week, then Add a missed session. */
-function historySection(app: App, ctx: Ctx): HTMLElement[] {
-  const out: HTMLElement[] = [h('h2', { class: 'section-title' }, 'History')];
-  const { lines, more } = historyLines(ctx.sessions, ctx.config, app.today, app.showEarlier ? undefined : 4);
-  if (!lines.length) out.push(h('p', { class: 'sub' }, 'No sessions yet.'));
-  for (const line of lines) {
-    const t = historyLineText(line);
-    if (line.kind === 'empty') {
-      out.push(h('div', { class: 'hist-empty' }, t.left));
-      continue;
-    }
-    out.push(
-      h(
-        'section',
-        { class: 'card hist-week' },
-        h('div', { class: 'week-head' }, h('span', {}, t.left), h('span', { class: 'muted' }, t.right)),
-        ...line.sessions.map((g) => sessionRow(ctx, g)),
-      ),
-    );
-  }
-  if (more && !app.showEarlier) out.push(h('button', { type: 'button', class: 'subtle wide', onclick: ctx.showEarlier }, 'Show earlier weeks'));
-  out.push(h('button', { type: 'button', class: 'outline wide', onclick: ctx.openAdd }, 'Add a missed session'));
-  return out;
-}
-
-/** §3 item 8: one row, opening the blocks with their dates. */
-function planCard(app: App, ctx: Ctx): HTMLElement {
-  const cfg = ctx.config;
-  const current = mesocycleOn(cfg, app.today);
-  // ui §23 (v1.5): each lift's next session in its block's own terms, not the Block 1 wave position.
-  const fs = planLiftText(app.state, 'front_squat', cfg, app.today);
-  const dl = planLiftText(app.state, 'deadlift', cfg, app.today);
-  return h(
-    'details',
-    { class: 'card hist plan' },
-    h('summary', {}, h('span', {}, 'Plan'), h('span', { class: 'muted plan-where' }, blockWeekText(cfg, app.today))),
-    h('p', { class: 'plan-now' }, `Week ${programmeWeek(cfg, app.today)} of the programme. Next front squat: ${fs}. Next deadlift: ${dl}.`),
-    h(
-      'ul',
-      { class: 'blocks' },
-      ...cfg.mesocycles.map((m) =>
-        h('li', { class: current?.id === m.id ? 'now' : '' }, h('span', { class: 'd' }, `${prettyDate(m.start)} to ${prettyDate(m.end)}`), h('span', {}, BLOCK_LABEL[m.id]), current?.id === m.id ? h('span', { class: 'now-tag' }, 'Now') : null),
-      ),
-    ),
-  );
-}
-
-function statusLine(ctx: Ctx, app: App): string {
-  const live = ctx.live;
-  if (ctx.todayState === 'live' && live) {
-    const g = live.group;
-    const at = g?.start && g.start.item.log.kind === 'session_start' ? clockTime(g.start.item.log.at) : undefined;
-    // The week type as planned when the session started; logging the lift moves the prescription on.
-    const wt = (g ? weekTypeOf(ctx.recordOf(g).plan) : undefined) ?? weekTypeOfSession(live.session);
-    const head = live.carried ? `${prettyDate(live.date)}'s session, carried on` : "Today's session";
-    return [head, `Day ${live.day}`, wt, at ? `started ${at}` : ''].filter(Boolean).join(' · ');
-  }
-  if (ctx.todayState === 'done' && ctx.doneToday) {
-    const v = ctx.doneToday.view;
-    return ['Done today', v.day !== undefined ? `Day ${v.day}` : '', v.minutes !== undefined ? `${v.minutes} min` : ''].filter(Boolean).join(' · ');
-  }
-  const last = [...ctx.sessions].filter((g) => g.date <= app.today).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).at(-1);
-  if (!last) return 'No sessions yet.';
-  return `No session today. Last session: ${last.day !== undefined ? `Day ${last.day} on ` : ''}${prettyDate(last.date)}.`;
+/** ui §38: what differs from the last session of the same day, read from the two plans. */
+function differentToday(ctx: Ctx, s: Session): HTMLElement | null {
+  const last = lastSessionOfDay(ctx.sessions, s.day, ctx.live!.date);
+  if (!last) return null;
+  const lines = differences(planSnapshot(s, ctx.config), ctx.recordOf(last), ctx.config);
+  if (!lines.length) return null;
+  return h('div', { class: 'different' }, h('p', { class: 'lab' }, `Different from last time, ${prettyDate(last.date)}`), h('ul', {}, ...lines.map((l) => h('li', {}, l))));
 }
 
 function daySwitch(ctx: Ctx, day: SessionDay): HTMLElement {
   return h('div', { class: 'seg', role: 'group', 'aria-label': 'Day' }, ...([1, 2] as SessionDay[]).map((d) => h('button', { type: 'button', class: day === d ? 'on' : '', 'aria-pressed': String(day === d), onclick: () => ctx.setDay(d) }, `Day ${d}`)));
 }
 
-function todayScreen(app: App, ctx: Ctx, appVersion: string): { body: Child[]; bar: HTMLElement | null } {
-  const cfg = ctx.config;
-  const body: Child[] = [];
-  body.push(h('div', { class: 'top' }, h('h1', {}, 'Acro S&C'), h('span', { class: 'grow' }), backupPill(app), h('button', { type: 'button', class: 'quiet', onclick: ctx.openExport }, 'Backup')));
-  body.push(h('div', { class: 'dateline' }, h('div', { class: 'today-date' }, prettyDate(app.today, true)), h('div', { class: 'muted' }, weekLine(cfg, app.today))));
-  body.push(
-    h(
-      'div',
-      { class: 'tms' },
-      ...(['front_squat', 'deadlift'] as LiftId[]).map((id) => h('button', { type: 'button', class: 'chip', onclick: () => ctx.openTm(id) }, h('span', { class: 'lab' }, `${displayName(id, cfg)} estimated max`), h('b', {}, `${estimatedMax(app.state.lifts[id].tm).toFixed(1)} kg`))),
-    ),
+/** "10 exercises · about 65 min, 80 max". */
+function sessionLine(ctx: Ctx, s: Session): string {
+  const plan = planSnapshot(s, ctx.config);
+  const n = plan.items.length + (plan.pre.includes('cmj') ? 1 : 0);
+  return [`${n} exercises`, minutesText(ctx.config, s.target_min, s.audit_trims)].join(' · ');
+}
+
+/** "Next session · Front squat day". */
+function nextKicker(ctx: Ctx, s: SessionResult): HTMLElement {
+  const name = s.kind === 'session' ? dayName(planSnapshot(s, ctx.config), ctx.config) : '';
+  return h('p', { class: 'kicker' }, `Next session${name ? ` · ${name}` : ''}`);
+}
+
+/** The page title: the date, the week, and the backup status, which opens the backup page. */
+function pageTop(app: App, ctx: Ctx, title: string, cls: string): Child[] {
+  return [
+    h('header', { class: 'top' }, h('h1', { class: `grow ${cls}` }, title), backupPill(app, ctx)),
+    h('p', { class: 'muted dateline' }, weekLine(ctx.config, app.today)),
+    app.banner ? h('div', { class: 'banner', role: 'alert' }, app.banner) : null,
+  ];
+}
+
+/** The heading of a live session: where he is in it. */
+function liveHead(ctx: Ctx, live: LiveView, s: Session): HTMLElement {
+  const g = live.group!;
+  const at = g.start && g.start.item.log.kind === 'session_start' ? clockTime(g.start.item.log.at) : undefined;
+  // The week type as planned when the session started; logging the lift moves the prescription on.
+  const wt = weekTypeOf(ctx.recordOf(g).plan);
+  const states = sessionStates(live, s);
+  const left = states.filter((x) => x === 'todo').length;
+  const n = states.length;
+  const status = [`${n - left} of ${n} logged`, wt ?? '', at ? `started ${at}` : ''].filter(Boolean).join(' · ');
+  return h(
+    'section',
+    { class: 'session-head' },
+    h('p', { class: 'kicker' }, live.carried ? `${prettyDate(live.date)}'s session, carried on` : "Today's session"),
+    h('h2', {}, `Day ${live.day}`),
+    h('p', { class: 'status-line' }, status),
+    progress(states),
   );
-  if (app.banner) body.push(h('div', { class: 'banner', role: 'alert' }, app.banner));
+}
+
+/** ui §40: Finish sits after the list; when the session was left open for hours it comes to the top. */
+function finishBlock(ctx: Ctx, live: LiveView, s: Session): HTMLElement {
+  const left = sessionStates(live, s).filter((x) => x === 'todo').length;
+  const at = live.group?.start?.item.log.kind === 'session_start' ? clockTime(live.group.start.item.log.at) : undefined;
+  const text = live.stale ? `This has been open since ${at}. If you're done, finish it now; you can still fill in what's missing.` : left === 0 ? "That's everything." : '';
+  return h('section', { class: `finish-block${live.stale ? ' card attention' : ''}` }, text ? h('p', {}, text) : null, h('button', { type: 'button', class: left === 0 || live.stale ? 'primary go' : 'go', onclick: ctx.finish }, 'Finish session'));
+}
+
+function todayScreen(app: App, ctx: Ctx): Child[] {
+  const body: Child[] = [...pageTop(app, ctx, prettyDate(app.today), 'today-date')];
   // §3: at most one attention card; an unfinished session first.
   const attention = ctx.unfinished ? unfinishedCard(ctx, ctx.unfinished) : tissueCard(app, ctx);
   if (attention) body.push(attention);
-  body.push(h('p', { class: 'status-line' }, statusLine(ctx, app)));
 
   const live = ctx.live;
   const s = live?.session;
-  if (ctx.todayState === 'live' && live && s) {
-    if (s.kind !== 'session') body.push(h('p', { class: 'refer' }, `No session for this date. ${s.reason}`));
-    else body.push(...liveBody(app, ctx, live, s));
-  } else if (ctx.todayState === 'blocked' && live) {
-    const u = ctx.unfinished!.group;
-    body.push(h('section', { class: 'card next-head' }, h('span', { class: 'kicker' }, 'Next session'), h('h2', { class: 'muted' }, `Day ${live.day}`), h('p', { class: 'sub' }, `Ready once ${weekdayName(u.date)}'s session is finished or closed.`)));
-  } else if (ctx.todayState === 'done' && ctx.doneToday && live && s) {
-    const g = ctx.doneToday.group;
-    body.push(h('section', { class: 'card hist-week' }, sessionRow(ctx, g)));
-    const head = h('section', { class: 'card next-head' }, h('span', { class: 'kicker' }, 'Next session · loads assume your training maxes hold'), h('h2', {}, `Day ${live.day}${s.kind === 'session' ? ` · ${minutesText(cfg, s.target_min, s.audit_trims)}` : ''}`));
-    if (s.kind === 'session') head.append(...nextReadOnly(ctx, s));
-    head.append(h('div', { class: 'row actions' }, h('button', { type: 'button', onclick: ctx.startToday }, 'Start it today')));
-    body.push(head);
-  } else if (live && s) {
-    const rotation = defaultDay(app.state);
-    const line = live.day === rotation
-      ? `Day ${rotation} is next in your rotation. Logging the first item starts the session and fixes the day.`
-      : `You've chosen Day ${live.day}. Day ${rotation} is next in your rotation.`;
-    body.push(h('section', { class: 'card next-head' }, h('span', { class: 'kicker' }, 'Next session'), h('h2', {}, `Day ${live.day}${s.kind === 'session' ? ` · ${minutesText(cfg, s.target_min, s.audit_trims)}` : ''}`), daySwitch(ctx, live.day), h('p', { class: 'sub' }, line)));
-    if (s.kind !== 'session') body.push(h('p', { class: 'refer' }, `No session for this date. ${s.reason}`));
-    else body.push(...liveBody(app, ctx, live, s));
+  if (!live || !s) return body;
+  const refused = s.kind !== 'session' ? h('p', { class: 'refer' }, `No session for this date. ${s.reason}`) : null;
+  const check = ctx.sessionCheck !== undefined ? sessionCheckCard(app, ctx, ctx.sessionCheck) : null;
+
+  if (ctx.todayState === 'live') {
+    if (s.kind !== 'session') return [...body, refused];
+    body.push(liveHead(ctx, live, s));
+    if (live.stale) body.push(finishBlock(ctx, live, s));
+    body.push(check, sessionNote(app, ctx, s), runSheet(app, ctx, live, s));
+    if (!live.stale) body.push(finishBlock(ctx, live, s));
+    return body;
   }
+  if (ctx.todayState === 'blocked') {
+    body.push(h('section', { class: 'session-head next-head' }, h('p', { class: 'kicker' }, 'Next session'), h('h2', {}, `Day ${live.day}`), h('p', { class: 'sub' }, `Ready once ${weekdayName(ctx.unfinished!.group.date)}'s session is finished.`)));
+    return body;
+  }
+  if (ctx.todayState === 'done' && ctx.doneToday) {
+    const v = ctx.doneToday.view;
+    body.push(h('section', { class: 'session-head done-head' }, h('p', { class: 'kicker' }, 'Done for today'), h('h2', {}, v.day !== undefined ? `Day ${v.day}` : 'Session')));
+    body.push(h('section', { class: 'card done-today' }, sessionRow(ctx, ctx.doneToday.group)));
+    body.push(
+      h(
+        'section',
+        { class: 'card next-head' },
+        nextKicker(ctx, s),
+        h('h2', {}, `Day ${live.day}`),
+        s.kind === 'session' ? h('p', { class: 'sub' }, `${sessionLine(ctx, s)}. The weights assume your maxes stay where they are.`) : null,
+        ...(s.kind === 'session' ? nextReadOnly(ctx, s) : []),
+        h('button', { type: 'button', onclick: ctx.startToday }, 'Start it today'),
+      ),
+    );
+    return body;
+  }
+  const rotation = defaultDay(app.state);
+  const last = [...ctx.sessions].filter((g) => g.date <= app.today).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).at(-1);
+  const turn = live.day === rotation ? `Day ${rotation} is next.` : `You've picked Day ${live.day}. Day ${rotation} was next.`;
+  const lastText = last ? ` Last session: ${last.day !== undefined ? `Day ${last.day} on ` : ''}${prettyDate(last.date)}.` : ' No sessions yet.';
+  body.push(
+    h(
+      'section',
+      { class: 'session-head next-head' },
+      nextKicker(ctx, s),
+      h('div', { class: 'head-row' }, h('h2', {}, `Day ${live.day}`), daySwitch(ctx, live.day)),
+      s.kind === 'session' ? h('p', { class: 'session-line' }, sessionLine(ctx, s)) : null,
+      h('p', { class: 'status-line' }, `${turn}${lastText}`),
+      s.kind === 'session' ? differentToday(ctx, s) : null,
+    ),
+  );
+  if (s.kind !== 'session') return [...body, refused];
+  body.push(check, sessionNote(app, ctx, s), runSheet(app, ctx, live, s));
+  body.push(h('p', { class: 'sub hint' }, 'The session starts when you log something.'));
+  return body;
+}
 
-  body.push(...historySection(app, ctx));
-  body.push(planCard(app, ctx));
-  body.push(h('p', { class: 'foot backup-status' }, app.backup.status));
-  body.push(h('p', { class: 'foot' }, `Acro Base S&C · v${appVersion}`));
+// ---------------------------------------------------------------------
+// Plan (§3, ui §38)
+// ---------------------------------------------------------------------
 
-  const bar = ctx.todayState === 'live' ? h('div', { class: 'end' }, h('button', { type: 'button', class: 'primary', onclick: ctx.finish }, 'Finish session')) : null;
-  return { body, bar };
+function planScreen(app: App, ctx: Ctx, appVersion: string): Child[] {
+  const cfg = ctx.config;
+  const current = mesocycleOn(cfg, app.today);
+  // ui §23 (v1.5): each lift's next session in its block's own terms, not the Block 1 wave position.
+  const row = (lift: LiftId): HTMLElement =>
+    h(
+      'button',
+      { type: 'button', class: 'lift-row', onclick: () => ctx.openTm(lift) },
+      h('span', { class: 'txt' }, h('span', { class: 'nm' }, `${displayName(lift, cfg)} estimated max`), h('span', { class: 'trend' }, `Next time: ${planLiftText(app.state, lift, cfg, app.today)}`)),
+      h('span', { class: 'now' }, `${kg1(estimatedMax(app.state.lifts[lift].tm))} kg`),
+      chevron(),
+    );
+  return [
+    ...pageTop(app, ctx, 'Plan', 'page-title'),
+    h('section', { class: 'card plan-now' }, row('front_squat'), row('deadlift')),
+    h(
+      'section',
+      { class: 'card plan' },
+      h('p', { class: 'kicker' }, 'The blocks'),
+      h(
+        'ul',
+        { class: 'blocks' },
+        ...cfg.mesocycles.map((m) => {
+          const [name, what] = BLOCK_LABEL[m.id].split(': ');
+          const now = current?.id === m.id;
+          return h('li', { class: now ? 'now' : m.end < app.today ? 'past' : '' }, h('span', { class: 'nm' }, name!, now ? h('span', { class: 'now-tag' }, `Now, ${blockWeekText(cfg, app.today).split(' · ')[1]}`) : null), what ? h('span', { class: 'what' }, what.charAt(0).toUpperCase() + what.slice(1)) : null, h('span', { class: 'd' }, `${prettyDate(m.start)} to ${prettyDate(m.end)}`));
+        }),
+      ),
+    ),
+    h('section', { class: 'card' }, h('p', { class: 'kicker' }, 'Your log'), h('p', { class: 'sub backup-status' }, app.backup.status), h('button', { type: 'button', onclick: ctx.openExport }, 'Backup and export')),
+    h('p', { class: 'foot' }, `Acro Base S&C · v${appVersion}`),
+  ];
 }
 
 // ---------------------------------------------------------------------
@@ -1708,7 +1772,7 @@ function statusChip(row: RecordRow, draft?: Draft): HTMLElement {
   if (draft) return h('span', { class: 'status pending' }, draft.after === null ? 'Will be removed' : 'Change pending');
   if (row.status === 'done') return h('span', { class: 'status ok' }, row.swapped ? 'Swapped' : 'Done');
   if (row.status === 'skipped') return h('span', { class: 'status skip' }, 'Skipped');
-  return h('span', { class: 'status none' }, 'Not recorded');
+  return h('span', { class: 'status none' }, 'Not logged');
 }
 
 function rowTags(row: RecordRow): (HTMLElement | null)[] {
@@ -1717,26 +1781,33 @@ function rowTags(row: RecordRow): (HTMLElement | null)[] {
     loadTag(row.step.item.log),
     ...correctedTags(row.step),
     row.twice ? h('span', { class: 'tag' }, 'Logged twice') : null,
-    row.viaLadder ? h('span', { class: 'tag' }, 'Logged on the ladder item') : null,
+    row.viaLadder ? h('span', { class: 'tag' }, 'Logged as the drop jump ladder') : null,
   ];
 }
 
-/** A done or skipped item in a record: planned against done, and what it changed. */
+/** A done or skipped item in a record: what was done, the plan where it says something different, and what it changed. */
 function recordItem(app: App, ctx: Ctx, view: RecordView, row: RecordRow): HTMLElement {
   const name = displayName(row.item.slot, ctx.config);
   const key = `rec|${view.date}|${row.item.slot}`;
-  const box = h('div', { class: `item rec st-${row.status}` }, itemHead(name, statusChip(row)));
-  const planned = h('div', {}, h('span', { class: 'lab' }, 'Planned'), h('span', {}, row.item.slot === 'cmj' ? 'Average of 3 jumps' : plannedText(row.item)));
   const log = row.step!.item.log;
-  const skipped = row.status === 'skipped';
-  const did = h('div', {}, h('span', { class: 'lab' }, skipped ? 'Recorded' : 'You did'), h('span', {}, skipped && log.kind === 'skip' ? `Skipped${log.reason ? ` · ${SKIP_LABEL[log.reason]}` : ''}` : didText(log, ctx.config)));
-  box.append(h('div', { class: 'pvd' }, planned, did));
-  if (row.single) box.append(h('p', { class: 'outcome' }, `${didText(row.single.item.log, ctx.config)}. ${outcomeLine(row.single, ctx.config)}`));
   const line = outcomeLine(row.step!, ctx.config);
-  if (line) box.append(h('p', { class: 'outcome' }, line));
-  box.append(h('div', { class: 'tags' }, ...rowTags(row)));
-  box.append(h('div', { class: 'row tight' }, ...mathsToggle(app, ctx, `maths|${key}`, row.step!)));
-  return box;
+  const maths = mathsToggle(app, ctx, `maths|${key}`, row.step!);
+  return h(
+    'div',
+    { class: `item rec st-${row.status} ${logState(log)}` },
+    mark(logState(log)),
+    h(
+      'div',
+      { class: 'txt' },
+      h('h2', {}, name),
+      h('p', { class: 'did' }, didText(log, ctx.config)),
+      h('p', { class: 'dt' }, `Plan: ${row.item.slot === 'cmj' ? 'average of 3 jumps' : plannedText(row.item)}`),
+      row.single ? h('p', { class: 'outcome' }, `${didText(row.single.item.log, ctx.config)}. ${outcomeLine(row.single, ctx.config)}`) : null,
+      line && row.status === 'done' ? h('p', { class: 'outcome' }, line) : null,
+      h('div', { class: 'tags' }, ...rowTags(row)),
+      ...(log.kind === 'fixed' || log.kind === 'skip' ? [] : maths),
+    ),
+  );
 }
 
 /** An item in Edit or in Add a missed session, with its controls. */
@@ -1744,9 +1815,9 @@ function editRow(app: App, ctx: Ctx, date: IsoDate, row: RecordRow, drafts: Draf
   const name = displayName(row.item.slot, ctx.config);
   const draft = drafts.find((d) => d.slot === row.item.slot);
   const box = h('div', { class: `item rec st-${row.status}` }, itemHead(name, statusChip(row, draft)));
-  const planned = h('div', {}, h('span', { class: 'lab' }, 'Planned'), h('span', {}, row.item.slot === 'cmj' ? 'Average of 3 jumps' : plannedText(row.item)));
+  const planned = h('div', {}, h('span', { class: 'lab' }, 'Plan'), h('span', {}, row.item.slot === 'cmj' ? 'Average of 3 jumps' : plannedText(row.item)));
   if (row.step) {
-    const did = h('div', {}, h('span', { class: 'lab' }, row.status === 'skipped' ? 'Recorded' : 'You did'), h('span', {}, didText(row.step.item.log, ctx.config)));
+    const did = h('div', {}, h('span', { class: 'lab' }, 'You did'), h('span', {}, didText(row.step.item.log, ctx.config)));
     box.append(h('div', { class: 'pvd' }, planned, did), h('div', { class: 'tags' }, ...rowTags(row)));
   } else {
     box.append(h('div', { class: 'pvd' }, planned));
@@ -1756,7 +1827,7 @@ function editRow(app: App, ctx: Ctx, date: IsoDate, row: RecordRow, drafts: Draf
   else if (row.single) box.append(h('p', { class: 'outcome' }, didText(row.single.item.log, ctx.config)));
   if (locked) return box;
   if (draft) {
-    box.append(h('p', { class: 'pending-text' }, draft.after === null ? 'This entry will be removed.' : `Will read: ${didText(draft.after, ctx.config)}`));
+    box.append(h('p', { class: 'pending-text' }, draft.after === null ? 'This will be removed.' : `Will read: ${didText(draft.after, ctx.config)}`));
     box.append(h('div', { class: 'row tight' }, h('button', { type: 'button', class: 'quiet', onclick: () => ctx.dropDraft(row.item.slot) }, 'Undo this change')));
     return box;
   }
@@ -1801,7 +1872,9 @@ function editRow(app: App, ctx: Ctx, date: IsoDate, row: RecordRow, drafts: Draf
   } else {
     const skipKey = `editskip|${date}|${row.item.slot}`;
     buttons.append(
-      h('button', { type: 'button', onclick: () => { app.open.add(formKey); ctx.rerender(); } }, 'Add'),
+      spec.type === 'fixed'
+        ? h('button', { type: 'button', 'aria-label': `Done: ${name}`, onclick: () => { const entry: AnyLog = { kind: 'fixed', slot: row.item.slot, date, done: true }; ctx.setDraft({ slot: row.item.slot, actions: [{ op: 'insert', entry }], after: entry }); } }, 'Done')
+        : h('button', { type: 'button', onclick: () => { app.open.add(formKey); ctx.rerender(); } }, 'Add'),
       h('button', { type: 'button', onclick: () => { app.skipOpen = app.skipOpen === skipKey ? null : skipKey; ctx.rerender(); } }, 'Skip'),
     );
     box.append(buttons);
@@ -1813,17 +1886,14 @@ function editRow(app: App, ctx: Ctx, date: IsoDate, row: RecordRow, drafts: Draf
   return box;
 }
 
-function recordHeader(ctx: Ctx, group: SessionGroup, view: RecordView, open: boolean): Child[] {
-  const target = view.plan?.target_min;
-  const status = ['Record', view.day !== undefined ? `Day ${view.day}` : '', weekTypeOf(view.plan) ?? '', target ? `about ${target} min` : ''].filter(Boolean).join(' · ');
-  const counts = [view.plan ? countsText(view.counts) : '', view.minutes !== undefined ? `${view.minutes} min` : ''].filter(Boolean).join(' · ');
+function recordHeader(ctx: Ctx, group: SessionGroup, view: RecordView, open: boolean, from: Tab | null): Child[] {
+  const what = [view.day !== undefined ? `Day ${view.day}` : 'Session', weekTypeOf(view.plan) ?? '', view.plan ? countsText(view.counts) : '', view.minutes !== undefined ? `${view.minutes} min` : ''].filter(Boolean).join(' · ');
   return [
-    h('button', { type: 'button', class: 'back', onclick: ctx.goToday }, '‹ Today'),
+    from ? h('button', { type: 'button', class: 'back', onclick: ctx.back }, from === 'today' ? '‹ Today' : '‹ History') : null,
     h('h1', { class: 'rec-title' }, prettyDate(group.date, true)),
-    h('p', { class: 'status-line' }, status),
+    h('p', { class: 'status-line' }, what),
     h('p', { class: 'muted rec-week' }, weekLine(ctx.config, group.date)),
     open ? h('div', { class: 'tags' }, h('span', { class: 'tag warn' }, 'Not finished')) : null,
-    view.plan ? h('div', { class: 'rec-head' }, h('span', {}, counts), h('span', { class: 'muted' }, view.source === 'snapshot' ? 'Plan as shown on the day' : 'Plan rebuilt from your log')) : null,
   ];
 }
 
@@ -1836,62 +1906,71 @@ function alsoLogged(ctx: Ctx, view: RecordView): HTMLElement | null {
     ...view.extras.map((s) => {
       const line = outcomeLine(s, ctx.config);
       const slot = slotOfLog(s.item.log);
-      const title = s.item.log.kind === 'tm_override' && slot ? `${displayName(slot, ctx.config)} estimated max` : slot ? displayName(slot, ctx.config) : didText(s.item.log, ctx.config);
+      const title = s.item.log.kind === 'tm_override' && slot ? `${displayName(slot, ctx.config)} estimated max` : slot ? displayName(slot, ctx.config) : s.item.log.kind === 'tissue_check' ? 'Tendon check' : didText(s.item.log, ctx.config);
       return h('div', { class: 'item compact' }, itemHead(title), h('p', { class: line ? 'outcome' : 'did' }, line || didText(s.item.log, ctx.config)), h('div', { class: 'tags' }, ...correctedTags(s)));
     }),
   );
 }
 
-function recordScreen(app: App, ctx: Ctx): { body: Child[]; bar: HTMLElement | null } {
+function recordScreen(app: App, ctx: Ctx): Child[] {
   const r = ctx.record!;
   const { group, view } = r;
-  const body: Child[] = [...recordHeader(ctx, group, view, r.open)];
-  if (!ctx.history.ok) body.push(h('div', { class: 'mode warn' }, "Your history can't be replayed, so corrections are off and the record shows the summaries saved at the time. Refer to the project."));
+  const body: Child[] = [...recordHeader(ctx, group, view, r.open, r.from)];
+  if (!ctx.history.ok) body.push(h('div', { class: 'mode warn' }, "The app can't rebuild your history, so you can't change past sessions, and this shows the notes saved at the time. Ask your coach."));
   if (app.banner) body.push(h('div', { class: 'banner', role: 'alert' }, app.banner));
   const recorded = view.rows.filter((x) => x.status !== 'not_logged');
-  const byBlock = new Map<number, RecordRow[]>();
-  for (const row of recorded) byBlock.set(row.item.block, [...(byBlock.get(row.item.block) ?? []), row]);
-  for (const [, rows] of [...byBlock.entries()].sort((a, b) => a[0] - b[0])) body.push(h('section', { class: 'card' }, ...rows.map((row) => recordItem(app, ctx, view, row))));
+  const groups = [...new Set(recorded.map((x) => x.item.block))].sort((a, b) => a - b);
+  if (recorded.length) body.push(h('div', { class: 'run-sheet' }, ...groups.map((n) => h('section', { class: 'group' }, ...recorded.filter((x) => x.item.block === n).map((row) => recordItem(app, ctx, view, row))))));
   const missing = view.rows.filter((x) => x.status === 'not_logged');
   if (missing.length) {
     body.push(
       h(
         'section',
         { class: 'card not-recorded' },
-        h('h2', {}, `Not recorded (${missing.length})`),
-        group.date < RELEASE_1 ? h('p', { class: 'sub' }, 'Logged before the app could record a skip. Use Edit to add or skip them; skipping moves nothing.') : null,
+        h('h2', {}, `Not logged (${missing.length})`),
+        group.date < RELEASE_1 ? h('p', { class: 'sub' }, `This was before the app could record a skip. Use Edit to add or skip them. Skipping is safe: your weights don't change.`) : null,
         ...missing.map((row) => h('div', { class: 'line' }, h('span', { class: 'nm' }, displayName(row.item.slot, ctx.config)), h('span', { class: 'dt' }, row.item.slot === 'cmj' ? 'Average of 3 jumps' : plannedText(row.item)))),
       ),
     );
   }
   const also = alsoLogged(ctx, view);
   if (also) body.push(also);
-  const bar = ctx.history.ok ? h('div', { class: 'end' }, h('button', { type: 'button', class: 'primary', onclick: ctx.startEdit }, 'Edit session')) : null;
-  return { body, bar };
+  if (view.plan) body.push(h('p', { class: 'sub plan-source' }, view.source === 'snapshot' ? 'The plan is the one you saw on the day.' : 'The plan was worked out again from your log.'));
+  if (ctx.history.ok) body.push(h('button', { type: 'button', class: 'wide', onclick: ctx.startEdit }, 'Edit session'));
+  // ui §39: the same day one time earlier, to compare without going back to the list.
+  const before = view.day !== undefined ? lastSessionOfDay(ctx.sessions, view.day, group.date) : undefined;
+  if (before) body.push(h('button', { type: 'button', class: 'wide quiet', onclick: () => ctx.openRecord(before.id) }, `The Day ${view.day} before this: ${prettyDate(before.date)}`));
+  return body;
 }
 
 function editScreen(app: App, ctx: Ctx, drafts: Draft[]): { body: Child[]; bar: HTMLElement | null } {
   const r = ctx.record!;
   const { group, view } = r;
   const removing = drafts.some((d) => d.slot === WHOLE_SESSION);
-  const body: Child[] = [...recordHeader(ctx, group, view, r.open)];
-  body.push(h('div', { class: 'mode edit' }, `Editing ${prettyDate(group.date)}. Nothing is saved until you review the changes.`));
+  const body: Child[] = [...recordHeader(ctx, group, view, r.open, null)];
+  body.push(h('div', { class: 'mode edit' }, `Editing ${prettyDate(group.date)}. Nothing is saved until you check the changes.`));
   if (app.banner) body.push(h('div', { class: 'banner', role: 'alert' }, app.banner));
-  if (removing) body.push(h('div', { class: 'callout warn' }, h('strong', {}, 'This session will be removed'), ' when you save. Every entry in it is taken out of the replay; nothing else is touched.', h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => ctx.dropDraft(WHOLE_SESSION) }, 'Undo this change'))));
+  if (removing) body.push(h('div', { class: 'callout warn' }, h('strong', {}, 'This session will be removed'), ' when you save. Everything logged in it comes out, and your numbers are worked out again without it.', h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => ctx.dropDraft(WHOLE_SESSION) }, 'Undo this change'))));
   const byBlock = new Map<number, RecordRow[]>();
   for (const row of view.rows) byBlock.set(row.item.block, [...(byBlock.get(row.item.block) ?? []), row]);
   for (const [, rows] of [...byBlock.entries()].sort((a, b) => a[0] - b[0])) body.push(h('section', { class: 'card' }, ...rows.map((row) => editRow(app, ctx, group.date, row, drafts, removing))));
   const also = alsoLogged(ctx, view);
   if (also) body.push(also);
-  if (!removing) body.push(h('button', { type: 'button', class: 'subtle danger-text wide', onclick: ctx.removeSession }, 'Remove this session'));
+  if (!removing) body.push(skipLeftButton(ctx, view.rows.filter((x) => x.status === 'not_logged' && !drafts.some((d) => d.slot === x.item.slot)).length));
+  if (!removing) body.push(h('button', { type: 'button', class: 'quiet danger-text wide', onclick: ctx.removeSession }, 'Remove this session'));
   const n = drafts.length;
-  const bar = h('div', { class: 'end two' }, h('button', { type: 'button', class: 'primary', onclick: ctx.reviewEdit }, n ? `Review changes (${n})` : 'Review changes'), h('button', { type: 'button', onclick: ctx.cancelEdit }, 'Cancel'));
+  const bar = h('div', { class: 'end two' }, h('button', { type: 'button', class: 'primary', onclick: ctx.reviewEdit }, n ? `Check changes (${n})` : 'Check changes'), h('button', { type: 'button', onclick: ctx.cancelEdit }, 'Cancel'));
   return { body, bar };
 }
 
 // ---------------------------------------------------------------------
 // Add a missed session (§11A)
 // ---------------------------------------------------------------------
+
+/** ui §40: one tap for everything still blank when catching up later. */
+function skipLeftButton(ctx: Ctx, n: number): HTMLElement | null {
+  return n > 0 ? h('button', { type: 'button', class: 'wide', onclick: ctx.skipLeftInEdit }, n === 1 ? 'Skip the one left' : `Skip the ${n} left`) : null;
+}
 
 /** §5.8: a button showing the date written out; the phone's own picker opens on tap. */
 function dateButton(value: IsoDate, min: IsoDate, max: IsoDate, onPick: (date: string) => void): HTMLElement {
@@ -1912,7 +1991,7 @@ function addScreen(app: App, ctx: Ctx, screen: Extract<Screen, { kind: 'add' }>)
   const add = ctx.add!;
   const body: Child[] = [h('div', { class: 'flow-top' }, h('button', { type: 'button', class: 'quiet', onclick: ctx.cancelAdd }, 'Cancel'), h('span', { class: 'muted' }, `Step ${screen.step} of 2`))];
   if (screen.step === 1) {
-    body.push(h('h1', {}, 'Add a missed session'), h('p', { class: 'sub' }, "For a session you trained but didn't log."));
+    body.push(h('h1', {}, 'Add a missed session'), h('p', { class: 'sub' }, "For a day you trained but didn't log it."));
     body.push(
       h('div', { class: 'flow-block' }, h('span', { class: 'lab' }, 'When did you train?'), dateButton(screen.date, add.firstDate, app.today, ctx.addDate), h('p', { class: 'sub' }, `Any day from ${prettyDate(add.firstDate)} up to today.`), screen.error ? h('p', { class: 'err', role: 'alert' }, screen.error) : null),
     );
@@ -1932,12 +2011,12 @@ function addScreen(app: App, ctx: Ctx, screen: Extract<Screen, { kind: 'add' }>)
           'section',
           { class: 'card attention' },
           h('h2', {}, `${prettyDate(screen.date)} already has ${days}`),
-          h('p', { class: 'sub' }, 'Add what you did to that session, or add a separate session. Nothing is duplicated unless you choose a separate one.'),
+          h('p', { class: 'sub' }, 'Add what you did to that one, or make it a separate session.'),
           h('div', { class: 'col actions' }, h('button', { type: 'button', class: 'primary', onclick: () => ctx.addToExisting(existing[existing.length - 1]!.id) }, 'Add to that session'), h('button', { type: 'button', onclick: ctx.addSeparate }, 'Add a separate session')),
         ),
       );
     }
-    body.push(h('div', { class: 'callout info' }, "Adding a session can change your loads and your next session. You'll see every change before anything is saved."));
+    body.push(h('div', { class: 'callout info' }, "This can change your weights and which day comes next. You'll see every change before anything is saved."));
     if (app.banner) body.push(h('div', { class: 'banner', role: 'alert' }, app.banner));
     const blocked = existing.length > 0 && !screen.separate;
     const bar = blocked ? null : h('div', { class: 'end' }, h('button', { type: 'button', class: 'primary', onclick: ctx.addNext }, 'Next: enter what you did'));
@@ -1946,7 +2025,7 @@ function addScreen(app: App, ctx: Ctx, screen: Extract<Screen, { kind: 'add' }>)
   body.push(h('div', { class: 'mode edit' }, `Adding ${prettyDate(screen.date)} · Day ${screen.day}. Nothing is saved until you check the changes.`));
   if (app.banner) body.push(h('div', { class: 'banner', role: 'alert' }, app.banner));
   if (!add.plan) {
-    body.push(h('p', { class: 'refer' }, 'There is no session in the programme for that date.'));
+    body.push(h('p', { class: 'refer' }, "There's no session in the programme for that date."));
   } else {
     const items: PlanItem[] = [...(add.plan.pre.includes('cmj') ? [{ slot: 'cmj', name: 'Jump test', block: 0 } as PlanItem] : []), ...add.plan.items];
     const byBlock = new Map<number, PlanItem[]>();
@@ -1954,9 +2033,10 @@ function addScreen(app: App, ctx: Ctx, screen: Extract<Screen, { kind: 'add' }>)
     for (const [, list] of [...byBlock.entries()].sort((a, b) => a[0] - b[0])) {
       body.push(h('section', { class: 'card' }, ...list.map((item) => editRow(app, ctx, screen.date, { item, status: 'not_logged', twice: false }, screen.drafts, false))));
     }
+    body.push(skipLeftButton(ctx, items.filter((i) => !screen.drafts.some((d) => d.slot === i.slot)).length));
   }
   const n = screen.drafts.length;
-  const bar = h('div', { class: 'end two' }, h('button', { type: 'button', class: 'primary', onclick: ctx.reviewAdd }, n ? `Review changes (${n})` : 'Review changes'), h('button', { type: 'button', onclick: ctx.addBack }, 'Back'));
+  const bar = h('div', { class: 'end two' }, h('button', { type: 'button', class: 'primary', onclick: ctx.reviewAdd }, n ? `Check changes (${n})` : 'Check changes'), h('button', { type: 'button', onclick: ctx.addBack }, 'Back'));
   return { body, bar };
 }
 
@@ -1973,11 +2053,11 @@ function previewSheet(ctx: Ctx, sheet: Extract<Sheet, { kind: 'preview' }>): HTM
     body.push(
       h('h3', {}, "What you're changing"),
       h('ul', { class: 'list' }, ...sheet.changes.map((c) => h('li', {}, c))),
-      h('h3', {}, 'What else changes'),
+      h('h3', {}, 'What that does'),
       sheet.effects.length ? h('ul', { class: 'list' }, ...sheet.effects.map((c) => h('li', {}, c))) : h('p', { class: 'sub' }, 'Nothing else changes.'),
       h('label', { class: 'f' }, 'Note, optional', note),
-      h('p', { class: 'sub' }, 'The original entries stay in your log, marked as corrected.'),
-      h('div', { class: 'row actions' }, h('button', { type: 'button', class: 'primary', onclick: () => ctx.saveCorrection(note.value.trim()) }, 'Save correction'), h('button', { type: 'button', onclick: ctx.closeSheet }, 'Cancel')),
+      h('p', { class: 'sub' }, 'What you logged first stays in your log, marked as changed.'),
+      h('div', { class: 'row actions' }, h('button', { type: 'button', class: 'primary', onclick: () => ctx.saveCorrection(note.value.trim()) }, 'Save changes'), h('button', { type: 'button', onclick: ctx.closeSheet }, 'Cancel')),
     );
   }
   return h('div', { class: 'sheet-wrap', onclick: (e: Event) => { if (e.target === e.currentTarget) ctx.closeSheet(); } }, h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Check the change' }, ...body));
@@ -1990,11 +2070,11 @@ function previewSheet(ctx: Ctx, sheet: Extract<Sheet, { kind: 'preview' }>): HTM
  * session (20 to 150 min); entries logged in bursts make it meaningless.
  */
 function lengthBlock(ctx: Ctx, f: FinishView): HTMLElement {
-  if (f.length !== undefined) return h('p', { class: 'sub session-length' }, `Session length ${f.length} min, saved.`);
+  if (f.length !== undefined) return h('p', { class: 'sub session-length' }, `${f.length} minutes, saved.`);
   const guess = f.minutes !== undefined && f.minutes >= 20 && f.minutes <= 150 ? f.minutes : null;
   let value: number | null = guess;
   const msg = h('p', { class: 'sub' });
-  const s = stepper({ label: 'How long was the session, door to door?', unit: 'min', value, step: 5, start: 70, min: 1, max: 600, integer: true, onChange: (x) => { value = x; msg.textContent = ''; } });
+  const s = stepper({ label: 'How many minutes were you there, door to door?', value, step: 5, start: 70, min: 1, max: 600, integer: true, onChange: (x) => { value = x; msg.textContent = ''; } });
   return h(
     'div',
     { class: 'session-length' },
@@ -2011,25 +2091,32 @@ function finishSheet(app: App, ctx: Ctx, f: FinishView): HTMLElement {
   const body: Child[] = [];
   if (!f.finished && f.unrecorded.length) {
     const n = f.unrecorded.length;
+    const reasons: SkipReason[] = ['time', 'fatigue', 'tissue', 'equipment', 'other'];
     body.push(
-      h('h2', {}, `${n} ${n === 1 ? 'item' : 'items'} not recorded`),
-      h('ul', { class: 'plan-list' }, ...f.unrecorded.map((u) => h('li', {}, h('span', {}, u.name), h('span', { class: 'muted' }, u.plan)))),
-      h('p', { class: 'sub' }, "Log them now, or skip them so this session's record is complete. Skipping moves nothing."),
+      h('h2', {}, `${n} not logged yet`),
+      h(
+        'ul',
+        { class: 'plan-list' },
+        ...f.unrecorded.map((u) =>
+          h('li', {}, h('span', { class: 'txt' }, h('span', { class: 'nm' }, u.name), h('span', { class: 'dt' }, u.plan)), u.quick ? h('button', { type: 'button', class: 'quick', 'aria-label': `Done: ${u.name}`, onclick: () => ctx.doneFromSheet(u.slot) }, 'Done') : h('button', { type: 'button', class: 'quick', 'aria-label': `Log: ${u.name}`, onclick: () => ctx.backToSession(u.slot) }, 'Log')),
+        ),
+      ),
+      h('p', { class: 'ask' }, h('strong', {}, 'Skipping the rest?'), ` Say why if you like. ${NO_CHANGE}`),
       h(
         'div',
-        { class: 'row actions' },
-        h('button', { type: 'button', class: 'primary', onclick: () => ctx.backToSession(f.unrecorded[0]!.slot) }, 'Log them'),
-        h('button', { type: 'button', onclick: () => ctx.skipRest(f.unrecorded.map((u) => u.slot)) }, 'Skip the rest'),
+        { class: 'choices reasons', role: 'group', 'aria-label': 'Why skip the rest' },
+        ...reasons.map((x) => h('button', { type: 'button', class: app.restReason === x ? 'on' : '', 'aria-pressed': String(app.restReason === x), onclick: () => { app.restReason = app.restReason === x ? undefined : x; ctx.rerender(); } }, SKIP_LABEL[x])),
       ),
-      h('p', { class: 'sub center' }, 'Either way, saving a copy comes next.'),
+      h('button', { type: 'button', class: 'primary go', onclick: () => ctx.skipRest(f.unrecorded.map((u) => u.slot), app.restReason) }, 'Skip the rest and finish'),
+      h('button', { type: 'button', class: 'quiet', onclick: ctx.closeSheet }, 'Back to the session'),
     );
   } else {
     body.push(
       h('h2', {}, 'Session finished'),
       lengthBlock(ctx, f),
-      h('h3', {}, 'What moved'),
-      f.moved.length ? h('ul', { class: 'list' }, ...f.moved.map((m) => h('li', {}, m))) : h('p', { class: 'sub' }, 'Nothing moved today.'),
-      h('h3', {}, "What's next"),
+      h('h3', {}, 'What changed'),
+      f.moved.length ? h('ul', { class: 'list' }, ...f.moved.map((m) => h('li', {}, m))) : h('p', { class: 'sub' }, 'No weights changed today.'),
+      h('h3', {}, 'Next time'),
       h('ul', { class: 'list' }, ...f.next.map((m) => h('li', {}, m))),
       h('h3', {}, 'Backup'),
       h('p', { class: `sub backup-status` }, app.backup.status),
@@ -2062,7 +2149,7 @@ function tmSheet(app: App, ctx: Ctx, lift: LiftId): HTMLElement {
     if (mode === 'heavy_doubles') return `doubles ${kg(round(tm * DOUBLES_PCT))} kg (87% of it)`;
     return `${(['1', '2', '3'] as const).map((p) => `${POSITION_LABEL[Number(p) as Position].split(' ')[0]!.toLowerCase()} ${kg(round(tm * cfg.wave.positions[p].pct))}`).join(' · ')} kg`;
   };
-  const tmLine = (est: number) => `Training max ${kg1(est * 0.9)} kg: 90% of the estimated max, the number your loads come from.`;
+  const tmLine = (est: number) => `Your weights come from 90% of it: ${kg1(est * 0.9)} kg, your training max.`;
   const loads = h('p', { class: 'sub' }, `At this max: ${loadsFor(curEst)}`);
   const tmText = h('p', { class: 'sub muted' }, tmLine(curEst));
   const msg = h('p', { class: 'sub' });
@@ -2075,15 +2162,6 @@ function tmSheet(app: App, ctx: Ctx, lift: LiftId): HTMLElement {
       msg.textContent = '';
     }
   } });
-  const history = ctx.history.steps
-    .filter((st) => (st.item.log.kind === 'barbell' && st.item.log.lift === lift) || (st.item.log.kind === 'tm_override' && st.item.log.lift === lift) || (st.item.log.kind === 'single' && st.item.log.lift === lift))
-    .map((st) => {
-      const l = st.item.log;
-      const what = l.kind === 'barbell' ? (l.position !== undefined ? `${POSITION_LABEL[l.position].toLowerCase()}` : 'session') : l.kind === 'single' ? 'test single' : 'set by hand';
-      return h('li', {}, h('time', {}, prettyDate(l.date)), ` ${what} · ${outcomeLine(st, cfg) || didText(l, cfg)}`);
-    })
-    .reverse()
-    .slice(0, 12);
   return h(
     'div',
     { class: 'sheet-wrap', onclick: (e: Event) => { if (e.target === e.currentTarget) ctx.closeSheet(); } },
@@ -2092,13 +2170,11 @@ function tmSheet(app: App, ctx: Ctx, lift: LiftId): HTMLElement {
       { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': `${name} estimated max` },
       h('h2', {}, `${name} estimated max`),
       h('div', { class: 'rx' }, h('span', { class: 'big' }, curEst.toFixed(1)), h('span', { class: 'unit' }, 'kg')),
-      h('p', { class: 'sub' }, 'Your best single worked out from what you log. It is an estimate, not a tested max.'),
+      h('p', { class: 'sub' }, 'The most you could lift once, worked out from what you log. An estimate, not a test.'),
       tmText,
       loads,
-      h('p', { class: 'sub' }, `Next session: ${nextFor(app.state, lift, cfg, app.today)}`),
-      history.length ? h('h3', {}, 'History') : null,
-      history.length ? h('ul', { class: 'list hist-list' }, ...history) : null,
-      h('h3', {}, 'Set it by hand'),
+      h('p', { class: 'sub' }, `Next session: ${planLiftText(app.state, lift, cfg, app.today)}.`),
+      h('h3', {}, 'Change it by hand'),
       h('div', { class: 'fields' }, s.el),
       h('label', { class: 'f' }, 'Reason, optional', note),
       msg,
@@ -2127,7 +2203,7 @@ function allEntries(app: App, ctx: Ctx): HTMLElement {
   return h(
     'details',
     { class: 'card hist' },
-    h('summary', {}, `All log entries (${app.state.log.length})`),
+    h('summary', {}, `Everything in the log (${app.state.log.length})`),
     h('ul', { class: 'raw' }, ...steps.map((s) => h('li', {}, h('time', {}, prettyDate(s.item.log.date)), h('span', {}, s.entry.summary)))),
   );
 }
@@ -2145,14 +2221,14 @@ function exportPanel(app: App, ctx: Ctx): HTMLElement {
       'section',
       { class: 'card' },
       h('h2', {}, 'Save a copy of your log'),
-      h('p', {}, 'Phones can lose app data without warning. The exported file holds everything and restores it exactly.'),
+      h('p', {}, 'Phones can lose app data without warning. This file holds everything and puts it back exactly.'),
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: ctx.exportNow }, 'Export log')),
       app.lastExport ? h('p', { class: 'ok' }, app.lastExport) : null,
     ),
-    h('section', { class: 'card' }, h('h2', {}, 'Restore from a file'), h('p', {}, 'Choose a file you exported earlier. Nothing changes unless the file is valid.'), h('div', { class: 'row' }, file)),
+    h('section', { class: 'card' }, h('h2', {}, 'Restore from a file'), h('p', {}, 'Pick a file you exported earlier. If the file is damaged, nothing changes.'), h('div', { class: 'row' }, file)),
     backupSection(app, ctx),
     allEntries(app, ctx),
-    h('div', { class: 'row' }, h('button', { type: 'button', onclick: ctx.closeExport }, 'Back to Today')),
+    h('div', { class: 'row' }, h('button', { type: 'button', onclick: ctx.closeExport }, 'Back')),
   );
 }
 
@@ -2201,27 +2277,46 @@ function backupSection(app: App, ctx: Ctx): HTMLElement {
 // screen
 // ---------------------------------------------------------------------
 
-function backupPill(app: App): HTMLElement {
+/** The backup status, which is also the way to the backup page. The words are always one of three. */
+function backupPill(app: App, ctx: Ctx): HTMLElement {
   const t = app.backup.status;
   const cls = !app.backup.settings ? 'off' : /waiting|failed/i.test(t) ? 'wait' : 'ok';
   const text = !app.backup.settings ? 'Backup off' : cls === 'wait' ? 'Backup waiting' : 'Backed up';
-  return h('span', { class: `pill ${cls}`, title: t }, text);
+  return h('button', { type: 'button', class: `pill ${cls}`, title: t, onclick: ctx.openExport }, text);
+}
+
+const TABS: [Tab, string, string][] = [
+  ['today', 'Today', 'M5 7h14M5 12h14M5 17h9'],
+  ['history', 'History', 'M12 7v5l3 2M12 4a8 8 0 1 1-7.4 5M4 5v4h4'],
+  ['plan', 'Plan', 'M5 6h14v13H5zM5 10h14M9 4v4M15 4v4'],
+];
+
+function tabBar(current: Tab, ctx: Ctx): HTMLElement {
+  return h(
+    'nav',
+    { class: 'tabs', 'aria-label': 'Main' },
+    ...TABS.map(([id, text, d]) => h('button', { type: 'button', class: id === current ? 'on' : '', ...(id === current ? { 'aria-current': 'page' } : {}), onclick: () => ctx.go(id) }, icon(d), text)),
+  );
 }
 
 export function renderApp(app: App, ctx: Ctx, appVersion: string): HTMLElement {
-  let screen: { body: Child[]; bar: HTMLElement | null };
+  let body: Child[];
+  let bar: HTMLElement | null;
   const sc = app.screen;
-  if (sc.kind === 'record' && ctx.record) screen = recordScreen(app, ctx);
-  else if (sc.kind === 'edit' && ctx.record) screen = editScreen(app, ctx, sc.drafts);
-  else if (sc.kind === 'add' && ctx.add) screen = addScreen(app, ctx, sc);
-  else screen = todayScreen(app, ctx, appVersion);
+  if (sc.kind === 'edit' && ctx.record) ({ body, bar } = editScreen(app, ctx, sc.drafts));
+  else if (sc.kind === 'add' && ctx.add) ({ body, bar } = addScreen(app, ctx, sc));
+  else if (sc.kind === 'record' && ctx.record) [body, bar] = [recordScreen(app, ctx), tabBar(sc.from, ctx)];
+  else if (sc.kind === 'lift') {
+    const b = sc.back.kind === 'today' ? 'today' : 'history';
+    [body, bar] = [liftScreen(ctx, sc.slot, b === 'today' ? '‹ Today' : '‹ History'), tabBar(b, ctx)];
+  } else if (sc.kind === 'history') [body, bar] = [[...pageTop(app, ctx, 'History', 'page-title'), ...historyBody(app, ctx)], tabBar('history', ctx)];
+  else if (sc.kind === 'plan') [body, bar] = [planScreen(app, ctx, appVersion), tabBar('plan', ctx)];
+  else [body, bar] = [todayScreen(app, ctx), tabBar('today', ctx)];
 
   let sheet: HTMLElement | null = null;
   if (app.sheet?.kind === 'preview') sheet = previewSheet(ctx, app.sheet);
   if (app.sheet?.kind === 'tm') sheet = tmSheet(app, ctx, app.sheet.lift);
   if (app.sheet?.kind === 'finish' && ctx.finishView) sheet = finishSheet(app, ctx, ctx.finishView);
 
-  return h('div', { class: `screen-${sc.kind}` }, ...screen.body, screen.bar, app.showExport ? exportPanel(app, ctx) : null, sheet);
+  return h('div', { class: `screen-${sc.kind}` }, ...body, bar, app.showExport ? exportPanel(app, ctx) : null, sheet);
 }
-
-export { leftText };
