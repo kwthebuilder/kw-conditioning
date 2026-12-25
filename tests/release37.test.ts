@@ -10,6 +10,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import v112 from '../spec/programme_config_v1_12.json';
+import v113 from '../spec/programme_config_v1_13.json';
 import { INITIAL_STATE, PROGRAMME_CONFIG as cfg, TEST_VECTORS as V } from '../src/config/load';
 import type { State, StatePatch } from '../src/config/types';
 import { ConfigError, parseProgrammeConfig } from '../src/config/validate';
@@ -154,7 +155,10 @@ describe('the rest of the approved changes', () => {
     const upper = s.blocks.find((b) => b.upper)!;
     expect(upper.superset).toBe(true);
     expect(upper.items.map((i) => (i.kind === 'slot' ? [i.slot, i.template.sets] : i.name))).toEqual([['db_strict_press', 3], ['cs_row', 3]]);
-    expect(s.target_min).toBe(68);
+    // config v1.14 (rationale v3.12): weeks 16 to 19 read about 73 min on Day 2; week 15 and Block 4 keep 68.
+    expect(s.target_min).toBe(73);
+    expect(session(patched(), '2026-12-25', 2).target_min).toBe(68);
+    expect(session(patched(), '2027-02-04', 2).target_min).toBe(68);
   });
 
   it('the running-long and short-session lines follow the approved cut order', () => {
@@ -185,7 +189,8 @@ describe('the rest of the approved changes', () => {
 describe('config v1.13 changes nothing else (rationale v3.10)', () => {
   it('Block 1 and Block 2 templates, every engine number and every older slot are as in config v1.12', () => {
     const old = parseProgrammeConfig(v112 as unknown) as unknown as Record<string, any>;
-    const now = structuredClone(cfg) as unknown as Record<string, any>;
+    // Pinned to config v1.13, the release this checks (v1.14 is checked against v1.13 in release38.test.ts).
+    const now = parseProgrammeConfig(v113 as unknown) as unknown as Record<string, any>;
     expect(now.templates.M1).toEqual(old.templates.M1);
     expect(now.templates.M2).toEqual(old.templates.M2);
     expect(now.templates_before).toEqual(old.templates_before);

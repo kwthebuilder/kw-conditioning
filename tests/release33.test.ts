@@ -21,7 +21,9 @@ describe('§29 the strength push press in Blocks 3 and 4', () => {
     const upper = s.blocks.find((b) => b.upper)!;
     expect(upper.superset).toBe(true);
     expect(upper.items.map((i) => (i.kind === 'slot' ? i.slot : i.name))).toEqual(['db_pp_strength', 'pull_up']);
-    expect(s.target_min).toBe(68);
+    // config v1.14 (rationale v3.12): in weeks 16 to 19 the light push press is on Day 2 and the seated abduction on Day 1, so Day 1 reads about 65 min.
+    expect(s.target_min).toBe(65);
+    expect(day('2026-12-23', 1).target_min).toBe(68);
   });
   it('still there in week 23, after the Romanian deadlift has gone', () => {
     const order = items(day('2027-02-15', 1)).map((i) => i.slot);

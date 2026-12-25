@@ -7,11 +7,13 @@
  * and streak step up after `streak` consecutive sessions at the stored
  * load with no stop-rule cut. A logged load that differs from the
  * stored one replaces it and resets the streak. A.10: no upward step
- * after the freeze week.
+ * after the freeze week. A.49 (v1.14): a slot with hold_from_week no
+ * longer steps from that programme week; the clean-session count is left
+ * as it is and the athlete can still log a different weight.
  *
  * Pure: no clock, no I/O.
  */
-import type { ExplosiveState, ProgrammeConfig, Slot, SlotId, State } from '../config/types';
+import type { ExplosiveState, IsoDate, ProgrammeConfig, Slot, SlotId, State } from '../config/types';
 import { programmeWeek } from './calendar';
 import { explainStep, f1 } from './explain';
 import type { ExplanationStep, ExplosiveLog, ExplosiveOutcome, ExplosivePrescription, ExplosiveUpdateResult } from './types';
@@ -33,15 +35,24 @@ function stepRule(slot: Slot): { increment: number; streak: number } | undefined
   return { increment: slot.increment_kg, streak: slot.streak };
 }
 
-export function prescribeExplosive(state: State, config: ProgrammeConfig, slotId: SlotId): ExplosivePrescription {
+/** A.49: true when the slot's load is held on this programme week. */
+export function isHeld(slot: Slot, week: number): boolean {
+  return slot.hold_from_week !== undefined && week >= slot.hold_from_week;
+}
+
+export function prescribeExplosive(state: State, config: ProgrammeConfig, slotId: SlotId, date?: IsoDate): ExplosivePrescription {
   const slot = carrySlot(config, slotId);
   const cur: ExplosiveState | undefined = state.explosive?.[slotId];
-  const rule = stepRule(slot);
+  // A.49: on a held week the slot is prescribed as one that does not step.
+  const held = date !== undefined && stepRule(slot) !== undefined && isHeld(slot, programmeWeek(config, date));
+  const rule = held ? undefined : stepRule(slot);
   const notes: string[] = ['Stop rule: the first visibly slower rep ends the set.'];
   if (!cur) {
     notes.push('First session: no load yet. Work up in small jumps until a rep slows, then log the heaviest load that stayed fast.');
   } else if (rule) {
     notes.push(`${cur.clean_streak} of ${rule.streak} clean sessions banked; at ${rule.streak} the load goes up ${rule.increment} kg.`);
+  } else if (held) {
+    notes.push(`Load held from programme week ${slot.hold_from_week}: no more weight is added. Log a different weight to change it.`);
   } else {
     notes.push('Load stays put inside a block. Log a different weight to change it.');
   }
@@ -57,6 +68,7 @@ export function prescribeExplosive(state: State, config: ProgrammeConfig, slotId
     p.increment_kg = rule.increment;
     p.streak_needed = rule.streak;
   }
+  if (held) p.held = true;
   return p;
 }
 
@@ -93,6 +105,11 @@ export function updateExplosive(state: State, config: ProgrammeConfig, log: Expl
   } else if (log.cut) {
     rule_ = 'cut';
     steps.push(explainStep('cut', `${setText} The stop rule cut a set, so the clean-session count restarts. Load stays ${f1(load)} kg.`, { load, clean_streak: 0 }));
+  } else if (isHeld(slot, week)) {
+    // A.49: held. Nothing steps and the banked count neither grows nor resets.
+    rule_ = 'held';
+    streak = cur.clean_streak;
+    steps.push(explainStep('held', `${setText} This lift's load is held from programme week ${slot.hold_from_week}: no upward step. Load stays ${f1(load)} kg.`, { load, week }));
   } else {
     streak = cur.clean_streak + 1;
     if (streak >= rule.streak) {

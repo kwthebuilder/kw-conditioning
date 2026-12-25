@@ -375,6 +375,7 @@ function specFromLive(item: SessionSlotItem, date: IsoDate, config: ProgrammeCon
       if (t.sets_max !== undefined) s.sets_max = t.sets_max;
       if (t.reps !== undefined) s.reps = t.reps;
       if (p.load !== null && p.streak_needed !== undefined && p.increment_kg !== undefined) s.streakNote = `${p.clean_streak} of ${p.streak_needed} clean sessions banked; two in a row with no set cut short and it goes up ${p.increment_kg} kg.`;
+      else if (p.load !== null && p.held) s.streakNote = 'Weight held: no more is added to this lift. Log a different weight if you change it.';
       else if (p.load !== null) s.streakNote = 'Same weight all block. Log a different weight if you change it.';
       return s;
     }

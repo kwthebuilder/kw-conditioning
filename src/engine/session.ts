@@ -119,7 +119,7 @@ function buildItem(state: State, config: ProgrammeConfig, slotId: SlotId, date: 
     case 'C':
       return { ...base, log_kind: 'slot', prescription: prescribeAccessory(state, config, slotId, template.reps) };
     default: {
-      if (isCarrySlot(slot)) return { ...base, log_kind: 'explosive', prescription: prescribeExplosive(state, config, slotId) };
+      if (isCarrySlot(slot)) return { ...base, log_kind: 'explosive', prescription: prescribeExplosive(state, config, slotId, date) };
       const p = prescribeFixed(state, config, slotId, date);
       // A template item may fix the contacts (TAPER).
       if (template.contacts !== undefined) p.contacts = template.contacts;
@@ -176,6 +176,8 @@ export function prescribe(state: State, config: ProgrammeConfig, date: IsoDate, 
       }
       if (template.both_days && it.day !== undefined && it.day !== d) return;
       if (it.until_week !== undefined && week > it.until_week) return;
+      // v1.14 (A.48): an item may start part-way through a block.
+      if (it.from_week !== undefined && week < it.from_week) return;
       let slotId = it.slot;
       let tf = templateFields(it, week, `template ${meso.template} block ${bi + 1} item ${ii + 1}.reps_by_week`);
       if (ladder && ladder.replaces.includes(slotId)) {
@@ -262,7 +264,8 @@ export function prescribe(state: State, config: ProgrammeConfig, date: IsoDate, 
     programme_week: week,
     day: d,
     template: meso.template,
-    target_min: st.target_min,
+    // v1.14 (A.50): a week span may give its own minutes.
+    target_min: (st.target_min_by_week && weekSpanValue(st.target_min_by_week, week, `template ${meso.template}.target_min_by_week`, true)) ?? st.target_min,
     pre: st.pre_days === undefined || st.pre_days.includes(d) ? (st.pre ?? []) : [],
     blocks,
     singles_suggested: singles,

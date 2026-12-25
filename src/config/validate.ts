@@ -447,6 +447,7 @@ function slot(v: unknown, path: string, expectedId: string): Slot {
   opt('increment_kg', num);
   opt('start_pct_dl_tm', num);
   opt('load_rule', oneOf(['carry'] as const));
+  opt('hold_from_week', int);
   opt('contacts', contacts);
   opt('landings', pair(int));
   opt('cue', str);
@@ -463,9 +464,14 @@ function slot(v: unknown, path: string, expectedId: string): Slot {
     'when', 'note', 'tm_seed', 'cal_cap', 'reps', 'rir_cap',
     'up_at', 'down_below', 'streak', 'increment', 'start_hint_kg', 'start_kg', 'rep_range', 'table',
     'band_pct_fs_tm', 'ceiling_pct_est_1rm', 'increment_kg', 'start_pct_dl_tm', 'load_rule', 'contacts', 'landings',
-    'cue', 'swaps',
+    'cue', 'swaps', 'hold_from_week',
   ]);
   for (const k of Object.keys(o)) if (!known.has(k)) fail(`${path}.${k}`, 'unknown slot field');
+  // v1.14 (A.49): a hold only means something where a load carries and steps.
+  if (s.hold_from_week !== undefined) {
+    if (s.load_rule !== 'carry') fail(`${path}.hold_from_week`, 'only a carry-load slot can hold its load');
+    if (s.hold_from_week < 1) fail(`${path}.hold_from_week`, 'expected a programme week of at least 1');
+  }
   return s;
 }
 
@@ -518,13 +524,19 @@ function slotItem(v: unknown, path: string): SlotItem {
   opt('variant', str);
   opt('inside_rest', bool);
   opt('until_week', int);
+  opt('from_week', int);
   opt('contacts', int);
   opt('day', oneOf([1, 2] as const));
   opt('note', str);
   opt('reps_by_week', weekSpans);
   opt('alternate', alternateWeeks);
-  const known = new Set(['slot', 'sets', 'reps', 'secs', 'per_side', 'mode', 'variant', 'inside_rest', 'until_week', 'contacts', 'day', 'note', 'reps_by_week', 'alternate']);
+  const known = new Set(['slot', 'sets', 'reps', 'secs', 'per_side', 'mode', 'variant', 'inside_rest', 'until_week', 'from_week', 'contacts', 'day', 'note', 'reps_by_week', 'alternate']);
   for (const k of Object.keys(o)) if (!known.has(k)) fail(`${path}.${k}`, 'unknown template item field');
+  // v1.14 (A.48): a window that can never open is a typing error.
+  if (item.from_week !== undefined) {
+    if (item.from_week < 1) fail(`${path}.from_week`, 'expected a programme week of at least 1');
+    if (item.until_week !== undefined && item.from_week > item.until_week) fail(`${path}.from_week`, `from_week ${item.from_week} is after until_week ${item.until_week}`);
+  }
   return item;
 }
 
@@ -559,6 +571,9 @@ function sessionTemplate(v: unknown, path: string): SessionTemplate {
   if (pre !== undefined) t.pre = pre;
   const preDays = optional(o, 'pre_days', path, listOf(oneOf([1, 2] as const)));
   if (preDays !== undefined) t.pre_days = preDays;
+  // v1.14 (A.50): minutes by programme-week span.
+  const byWeek = optional(o, 'target_min_by_week', path, weekSpans);
+  if (byWeek !== undefined) t.target_min_by_week = byWeek;
   return t;
 }
 

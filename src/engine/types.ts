@@ -269,6 +269,8 @@ export interface ExplosivePrescription {
   /** Clean sessions needed for a step, and how many are banked. */
   streak_needed?: number;
   clean_streak: number;
+  /** v1.14 (A.49): the slot's load is held this week, so no step is offered. */
+  held?: true;
   notes: string[];
 }
 
@@ -282,7 +284,7 @@ export interface ExplosiveLog {
 }
 
 export interface ExplosiveOutcome {
-  rule: 'first' | 'changed' | 'clean' | 'cut' | 'step' | 'withheld' | 'fixed';
+  rule: 'first' | 'changed' | 'clean' | 'cut' | 'step' | 'withheld' | 'fixed' | 'held';
   load_before: number | null;
   load_after: number;
   clean_streak: number;
