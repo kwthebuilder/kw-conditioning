@@ -6,7 +6,7 @@
 import type { AnyLog, CorrectionAction, ReplayStep, SingleLog, SkipReason } from '../engine';
 import type { App, Ctx, Draft, FormValues, Sheet } from './app';
 import { badge, capsules, glyph, listRow, mainButton, quietButton, sheetShell, toggle } from './components';
-import { entryFrom, valuesOf } from './correct';
+import { differs, entryFrom, valuesOf } from './correct';
 import { calculator, h, stepper, type Child } from './dom';
 import { didText, displayName, estimatedMax, kg, kg1, loadRange, loadStep, outcomeLine, plannedText, prettyDate, rangeText, type RecordRow } from './model';
 import { PER_HAND, RIR_OPTIONS, specFromPlan, type Spec } from './spec';
@@ -67,13 +67,13 @@ export function correctSheet(app: App, ctx: Ctx, t: Target): HTMLElement {
   const err = app.errors.get(key);
   const range = loadRange(slot, ctx.config);
   const submit = (): void => {
-    if (init && JSON.stringify(entryFrom(s, v, init)) === JSON.stringify(entryFrom(s, valuesOf(s, init), init))) {
-      app.errors.set(key, SAME);
-      return ctx.rerender();
-    }
     const b = entryFrom(s, v, init, range, range ? rangeText(range) : '');
     if (!b.ok) {
       app.errors.set(key, b.error);
+      return ctx.rerender();
+    }
+    if (init && !differs(b.log, init)) {
+      app.errors.set(key, SAME);
       return ctx.rerender();
     }
     if ('last_set' in b.log && b.log.last_set?.reps === 0) return ctx.openSheet({ kind: 'zero', slot });
@@ -162,11 +162,11 @@ export function singleSheet(app: App, ctx: Ctx, step: ReplayStep): HTMLElement {
         app.errors.set(fk, v.single == null ? 'Enter the weight of the single.' : 'Choose how many reps you had left.');
         return ctx.rerender();
       }
-      if (v.single === log.load && v.rir === log.rir) {
+      const entry: AnyLog = { kind: 'single', lift: log.lift, date: log.date, load: v.single, rir: v.rir };
+      if (!differs(entry, step.item.log)) {
         app.errors.set(fk, SAME);
         return ctx.rerender();
       }
-      const entry: AnyLog = { kind: 'single', lift: log.lift, date: log.date, load: v.single, rir: v.rir };
       send({ op: 'replace', target: step.item.origin, entry }, entry);
     }, { wide: true }),
     quietButton('Remove the single', () => send({ op: 'remove', target: step.item.origin }, null), true));

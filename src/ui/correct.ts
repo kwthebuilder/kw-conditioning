@@ -28,6 +28,16 @@ export function valuesOf(spec: Spec, init?: AnyLog): FormValues {
   }
 }
 
+/**
+ * Whether writing this entry would change what the log says: another kind, or
+ * other contents. A note is set aside, because no sheet shows it.
+ */
+export function differs(entry: AnyLog, logged: AnyLog): boolean {
+  const plain = (x: unknown): unknown =>
+    Array.isArray(x) ? x.map(plain) : x !== null && typeof x === 'object' ? Object.fromEntries(Object.entries(x).filter(([k, v]) => v !== undefined && k !== 'note').sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, plain(v)])) : x;
+  return JSON.stringify(plain(entry)) !== JSON.stringify(plain(logged));
+}
+
 const no = (error: string): Built => ({ ok: false, error });
 
 export function entryFrom(spec: Spec, v: FormValues, init?: AnyLog, range?: [number, number], rangeError = ''): Built {

@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { INITIAL_STATE, PROGRAMME_CONFIG as cfg } from '../src/config/load';
 import type { AnyLog } from '../src/engine';
-import { entryFrom, valuesOf } from '../src/ui/correct';
+import { differs, entryFrom, valuesOf } from '../src/ui/correct';
 import { allDifferences, buildHistory, dailyValues, liftHistories, recordOf, sessionsFrom, trendText } from '../src/ui/model';
 import { specFromPlan } from '../src/ui/spec';
 import { athleteShapedState } from './fixtures/athleteShaped';
@@ -25,6 +25,7 @@ describe('opening an entry and saving it untouched changes nothing', () => {
         const { note: _note, ...plain } = log as AnyLog & { note?: string };
         void _note;
         expect(entryFrom(spec, valuesOf(spec, log), log), `${g.date} ${r.item.slot}`).toEqual({ ok: true, log: plain });
+        expect(differs(plain as AnyLog, log), `${g.date} ${r.item.slot}`).toBe(false);
         n += 1;
       }
       expect(n).toBeGreaterThan(20);
@@ -48,6 +49,17 @@ describe('what a correction carries over and what it refuses', () => {
     const bss = specFromPlan({ slot: 'bss', name: 'x', block: 1, load: 20, sets: 2, reps: 8 }, '2026-12-01', cfg);
     expect(entryFrom(bss, { load: 42, reps: 8, rir: 1 }, undefined, [2, 40], 'too heavy')).toEqual({ ok: false, error: 'too heavy' });
   });
+});
+
+it('a correction is different by what it writes: another kind, or other contents', () => {
+  const date = '2026-12-28';
+  const done: AnyLog = { kind: 'explosive', slot: 'jump_shrug', date, load: 60, sets_done: 3, cut: false };
+  expect(differs(done, { kind: 'skip', slot: 'jump_shrug', date, reason: 'time' })).toBe(true);
+  expect(differs(done, { kind: 'swap', slot: 'jump_shrug', date, to: 'Sled push', load: 60, sets_done: 3 })).toBe(true);
+  expect(differs(done, { cut: false, date, kind: 'explosive', load: 60, sets_done: 3, slot: 'jump_shrug' })).toBe(false);
+  expect(differs(done, { ...done, cut: true })).toBe(true);
+  expect(differs({ kind: 'fixed', slot: 'nordic', date, done: true }, { kind: 'fixed', slot: 'nordic', date, done: false })).toBe(true);
+  expect(differs({ kind: 'fixed', slot: 'depth_jump', date, done: true }, { kind: 'fixed', slot: 'depth_jump', date, done: true, value: 1.8 })).toBe(true);
 });
 
 describe('words about a lift are true of its numbers', () => {
