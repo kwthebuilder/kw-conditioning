@@ -1,8 +1,8 @@
 # Interface Specification v1.13
 
-**Version 1.13 | 29 December 2026 | Supersedes v1.12.** A short delta. The look and the layout are governed by `design_scheme_v1_0.md`; where it and v1.12 or earlier describe how a screen looks, the scheme wins. What those files say the app records, and when, stands except where §42 to §48 below say otherwise. Engine spec v1.14 and config v1.15 are unchanged: no rule, load, log format, coaching word or export format changes.
+**Version 1.13 | 29 December 2026 | Supersedes v1.12.** A short delta. The look and the layout are governed by `design_scheme_v1_0.md` as amended by `design_scheme_v1_1.md`; where it and v1.12 or earlier describe how a screen looks, the scheme wins. What those files say the app records, and when, stands except where §42 to §48 below say otherwise. Engine spec v1.14 and config v1.15 are unchanged: no rule, load, log format, coaching word or export format changes.
 
-**v1.13 change note: interface release 4.0, phase 1 (SPEC_QUESTIONS Q68 to Q83).** Today is rebuilt. History, records, Edit, Add a missed session and More take the scheme's colours, type and controls now and its layout in phase 2.
+**v1.13 change note: interface release 4.0 (SPEC_QUESTIONS Q68 to Q83).** Today, History, records, corrections, Edit, Add a missed session and More are rebuilt.
 
 ## 42. Starting a session
 
@@ -52,5 +52,35 @@
 - **The backup status** leaves Today. Before a session starts, one line speaks of it only when an automatic backup is set up and failing.
 - **Plan is now More**, with the same content.
 
+## 49. Today, two small rules
+
+- In the open card the last-time chip makes the comparison, so its supporting line leaves out "up from 24 kg". Rows still to come keep it.
+- The tendon question is a card before a session starts. Once live and unanswered it is one row under the done row, "Tendon check not answered". It still never blocks logging.
+
+## 50. History, Sessions
+
+- A row reads: day name; the date and what the main lift was; one mark per planned exercise, a done dot or a neutral dash; the length at the right only where the log holds a believable one (v1.12 §40). A dash is skipped or not logged; "9 not logged" says which.
+- "Still open" while a session can still be added to; "Left open" for one that was started and never ended.
+- Add a missed session is behind History's "...".
+
+## 51. Records and corrections
+
+- A record is Today's finished layout, read only. A row, or its dot, opens what was logged, the plan, what it changed, and the maths.
+- One sheet corrects or adds an entry, from Today, a record, Edit or Add. What it does not show is carried over from the entry (the plan's reps and sets, the position, the rep target), as before. Everything still goes through the preview.
+- Edit and Add are sheets that hold several changes until "Check changes". Leaving with any asks "Discard the changes?".
+- Remove the session goes straight to its preview, which is the confirmation. It replaces the pending "This session will be removed" in Edit.
+- Browser confirm boxes are gone; the same questions are asked in sheets.
+
+## 52. History, Lifts
+
+- A row has the latest value, a small line and the change in words. "Held on purpose" replaces those words only where the config holds the weight (`hold_from_week` reached).
+- A lift's page has its line over the weeks with the last point marked, and each time it was done, which opens that session's record.
+- A main lift's page opens before anything is logged, with the current max.
+
+## 53. More
+
+- Four cards. **Your numbers:** the two estimated maxes, each opening the lift's page, where changing the max is one row. **The programme:** the 25 weeks as marks (past done, this week doing, the rest next up), then the blocks with their dates. **Backup:** the status, back up now, set up, restore from GitHub, export, import, everything in the log, remove the token. **About:** the version.
+- The backup page is gone; its parts are rows and sheets. A refused import says so in a sheet and changes nothing.
+
 ### Tests
-Unit: `tests/draft.test.ts`, `tests/tokens.test.ts`. Phone screen: `e2e/release40.e2e.ts`; the earlier files take the new steps.
+Unit: `tests/draft.test.ts`, `tests/correct.test.ts`, `tests/tokens.test.ts`. Phone screen: `e2e/release40.e2e.ts`, `e2e/release40b.e2e.ts`; the earlier files take the new steps.

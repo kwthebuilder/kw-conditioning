@@ -668,3 +668,67 @@ Format:
 - **Blocked:** Nothing.
 - **Ruling:** Answered 29 December 2026 by the product owner (coordinator), on the programme owner's instruction to build: No. It is the programme owner's file; the coordinator will raise it with him.
 - **Spec revision:** none
+
+## Q84 — exercises not logged, in a session's row of marks
+- **Raised:** 2026-12-29, builder, interface release 4.0, History and More
+- **Where:** design_scheme_v1_0.md §8
+- **Question:** The scheme has a done dot or a dash.
+- **Blocked:** Nothing.
+- **Ruling:** Builder's choice, on the product owner's (coordinator's) instruction to go ahead on the builder's own recommendations; for the product owner to accept or change: A dash, with "6 not logged" in words.
+- **Spec revision:** ui_spec_v1_13.md §50
+
+## Q85 — what counts as left open
+- **Raised:** 2026-12-29, builder, interface release 4.0, History and More
+- **Where:** design_scheme_v1_0.md §8
+- **Question:** Which sessions say so?
+- **Blocked:** Nothing.
+- **Ruling:** Builder's choice, on the product owner's (coordinator's) instruction to go ahead on the builder's own recommendations; for the product owner to accept or change: Any with a start and no end; "Still open" while it can be added to.
+- **Spec revision:** ui_spec_v1_13.md §50
+
+## Q86 — the main lift on a session's row
+- **Raised:** 2026-12-29, builder, interface release 4.0, History and More
+- **Where:** design_scheme_v1_0.md §8; ui_spec_v1_12.md §39
+- **Question:** The scheme does not list it; v1.12 shows it.
+- **Blocked:** Nothing.
+- **Ruling:** Builder's choice, on the product owner's (coordinator's) instruction to go ahead on the builder's own recommendations; for the product owner to accept or change: Kept, after the date.
+- **Spec revision:** ui_spec_v1_13.md §50
+
+## Q87 — which weights are held on purpose
+- **Raised:** 2026-12-29, builder, interface release 4.0, History and More
+- **Where:** design_scheme_v1_0.md §8
+- **Question:** A weight that has not moved is not always held.
+- **Blocked:** Nothing.
+- **Ruling:** Builder's choice, on the product owner's (coordinator's) instruction to go ahead on the builder's own recommendations; for the product owner to accept or change: Only what the config holds (`hold_from_week` reached).
+- **Spec revision:** ui_spec_v1_13.md §52
+
+## Q88 — a main lift with nothing logged
+- **Raised:** 2026-12-29, builder, interface release 4.0, History and More
+- **Where:** design_scheme_v1_0.md §8
+- **Question:** Your numbers open a lift's page, which would be empty.
+- **Blocked:** Nothing.
+- **Ruling:** Builder's choice, on the product owner's (coordinator's) instruction to go ahead on the builder's own recommendations; for the product owner to accept or change: The page shows the current max and the way to change it.
+- **Spec revision:** ui_spec_v1_13.md §52
+
+## Q89 — leaving Edit with unsaved changes
+- **Raised:** 2026-12-29, builder, interface release 4.0, History and More
+- **Where:** ui_spec_v1_12.md §40
+- **Question:** The browser's confirm box is not in the scheme.
+- **Blocked:** Nothing.
+- **Ruling:** Builder's choice, on the product owner's (coordinator's) instruction to go ahead on the builder's own recommendations; for the product owner to accept or change: Asked in a sheet, on the same condition.
+- **Spec revision:** ui_spec_v1_13.md §51
+
+## Q90 — weeks after the 25
+- **Raised:** 2026-12-29, builder, interface release 4.0, History and More
+- **Where:** design_scheme_v1_0.md §8
+- **Question:** The intensive follows the programme's weeks.
+- **Blocked:** Nothing.
+- **Ruling:** Builder's choice, on the product owner's (coordinator's) instruction to go ahead on the builder's own recommendations; for the product owner to accept or change: A block row without marks on the strip.
+- **Spec revision:** ui_spec_v1_13.md §53
+
+## Q91 — saving a copy with automatic backup off
+- **Raised:** 2026-12-29, builder, interface release 4.0, History and More
+- **Where:** design_scheme_v1_0.md §8
+- **Question:** The old full backup page is gone.
+- **Blocked:** Nothing.
+- **Ruling:** Builder's choice, on the product owner's (coordinator's) instruction to go ahead on the builder's own recommendations; for the product owner to accept or change: Back up now on the finished screen opens a Save a copy sheet.
+- **Spec revision:** ui_spec_v1_13.md §53
