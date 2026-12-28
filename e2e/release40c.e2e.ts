@@ -645,3 +645,112 @@ test('after a test single the exercise on screen moves to the new weight, which 
   expect(`${log.last_set.load} kg`).toBe(after);
   expect(log).not.toHaveProperty('override');
 });
+
+// --- 20 ---------------------------------------------------------------------
+
+test.describe('20: only what the athlete changed in the sheet stops following the plan', () => {
+  const DL = 'Deadlift';
+  // Week 9, a test-single day; the invented log is the initial state.
+  test.beforeEach(async ({ page }) => {
+    await open(page, '2026-11-12T18:00:00+08:00');
+    await switchDay(page, 2);
+    await openItem(page, DL);
+  });
+  const loads = (page: Page): Promise<string[]> => card(page, DL).locator('.set.now button.w b, .set.todo button.w b').allInnerTexts();
+  const saved = async (page: Page, change?: (s: Locator) => Promise<void>): Promise<void> => {
+    await card(page, DL).locator('.set.todo button.w').first().click();
+    if (change) await change(sheet(page));
+    await save(sheet(page));
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  };
+  const single = async (page: Page, kg: string): Promise<void> => {
+    const c = card(page, DL);
+    await c.getByRole('button', { name: 'Done: Deadlift test single' }).click();
+    await c.getByLabel('Single', { exact: true }).fill(kg);
+    await c.getByRole('group', { name: 'Reps left after the single' }).getByRole('button', { name: '1' }).click();
+    await c.getByRole('button', { name: 'Log it' }).click();
+  };
+  const moved = async (page: Page, before: string[]): Promise<void> => {
+    const after = await loads(page);
+    expect(after.length).toBeGreaterThan(1);
+    expect(new Set(after).size).toBe(1);
+    expect(after[0]).not.toBe(before[0]);
+  };
+  const logged = async (page: Page): Promise<{ last_set: { load: number }; override?: unknown }> => {
+    await tickAll(page, DL);
+    await answer(page, DL, { left: '2' });
+    return (await entries(page, 'barbell')).at(-1)!.log as never;
+  };
+
+  test('reps changed, then a test single: the weight moves with the plan and the reps stay', async ({ page }) => {
+    const before = await loads(page);
+    await saved(page, (s) => reps(s).fill('3'));
+    await single(page, '100');
+    await moved(page, before);
+    await expect(card(page, DL).locator('.set.now')).toContainText('× 3');
+    const now = (await loads(page))[0];
+    const log = await logged(page);
+    expect(`${log.last_set.load} kg`).toBe(now);
+    expect(log).not.toHaveProperty('override');
+  });
+
+  test('saved untouched, then a test single: the weight moves; and that Save offered no undo', async ({ page }) => {
+    const before = await loads(page);
+    const draft = (): Promise<string | null> => page.evaluate(() => localStorage.getItem('acro-base-sc/draft'));
+    const was = await draft();
+    await saved(page);
+    // A number moved and put back is untouched too.
+    await saved(page, async (s) => {
+      await s.getByRole('button', { name: 'Weight: more' }).click();
+      await s.getByRole('button', { name: 'Weight: less' }).click();
+    });
+    expect(await draft()).toBe(was);
+    await expect(pill(page)).toHaveCount(0);
+    await expect((await sessionSheet(page)).getByRole('button', { name: /^Undo/ })).toHaveCount(0);
+    await dismiss(page);
+    await single(page, '100');
+    await moved(page, before);
+    expect(await logged(page)).not.toHaveProperty('override');
+  });
+
+  test('saved untouched, then a max set by hand: the weight moves; a chosen one stays', async ({ page }) => {
+    const byHand = async (kg: string): Promise<void> => {
+      await tab(page, 'More');
+      await page.getByRole('button', { name: /^Deadlift/ }).click();
+      await page.getByRole('button', { name: /^What this max means/ }).click();
+      await sheet(page).getByLabel('Estimated max', { exact: true }).fill(kg);
+      await sheet(page).getByRole('button', { name: 'Save' }).click();
+      await tab(page, 'Today');
+      await openItem(page, DL);
+    };
+    const before = await loads(page);
+    await saved(page);
+    await byHand('110');
+    await moved(page, before);
+    await saved(page, (s) => weight(s).fill('82.5'));
+    await byHand('130');
+    expect(new Set(await loads(page))).toEqual(new Set(['82.5 kg']));
+  });
+});
+
+test('20: a correction checked with nothing different is not a change', async ({ page }) => {
+  await open(page, '2027-01-25T18:00:00+08:00', THREE_BLOCKS);
+  await openItem(page, FS);
+  const c = card(page, FS);
+  await c.getByRole('button', { name: 'Done: Front squat test single' }).click();
+  await c.getByLabel('Single', { exact: true }).fill('120');
+  await c.getByRole('group', { name: 'Reps left after the single' }).getByRole('button', { name: '2' }).click();
+  await c.getByRole('button', { name: 'Log it' }).click();
+  await c.getByRole('button', { name: /^Test single 120 kg/ }).click();
+  await sheet(page, 'Test single').getByRole('button', { name: 'Check the change' }).click();
+  await expect(sheet(page, 'Test single')).toContainText('Nothing is different yet.');
+  await dismiss(page);
+  await tickAll(page, FS);
+  await answer(page, FS, { left: '2' });
+  await page.locator('.done-row').click();
+  await page.locator('[data-done="front_squat"]').click();
+  await sheet(page).getByRole('button', { name: 'Change', exact: true }).click();
+  await sheet(page).getByRole('button', { name: 'Check the change' }).click();
+  await expect(sheet(page, `Change ${FS}`)).toContainText('Nothing is different yet.');
+  expect(await entries(page, 'correction')).toHaveLength(0);
+});
