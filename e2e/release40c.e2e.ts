@@ -3,7 +3,7 @@
  * test or more per finding, numbered as in the review. Synthetic data only.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { answer, card, closeSession, dismiss, entries, logJumpTest, open, openItem, options, pill, reopenAt, row, sessionSheet, setWeight, sheet, skip, start, stored, switchDay, tab, THREE_BLOCKS, tick, tickAll } from './helpers';
+import { answer, card, closeSession, correct, dismiss, editSession, entries, logJumpTest, open, openAdd, openItem, options, pill, reopenAt, row, saveChanges, sessionSheet, setWeight, sheet, skip, start, stored, switchDay, tab, THREE_BLOCKS, tick, tickAll } from './helpers';
 
 const MON = '2026-12-28T18:00:00+08:00'; // week 16, front squat day
 const RDL = 'Romanian deadlift, dumbbells';
@@ -753,4 +753,75 @@ test('20: a correction checked with nothing different is not a change', async ({
   await sheet(page).getByRole('button', { name: 'Check the change' }).click();
   await expect(sheet(page, `Change ${FS}`)).toContainText('Nothing is different yet.');
   expect(await entries(page, 'correction')).toHaveLength(0);
+});
+
+// --- 22 ---------------------------------------------------------------------
+
+test.describe('22: a skipped or swapped exercise can be corrected to done as planned', () => {
+  const JUMP = 'Bulgarian split squat jump'; // done or not
+  const SHRUG = 'Jump shrug'; // explosive
+  const PRESS = 'Dumbbell push press, fast'; // explosive, swapped below
+  const slots = ['bss_jump', 'jump_shrug', 'db_pp_explosive'];
+  test.beforeEach(async ({ page }) => {
+    await open(page, MON, THREE_BLOCKS);
+    await switchDay(page, 2);
+    await skip(page, JUMP, 'Out of time');
+    await skip(page, SHRUG, 'Out of time');
+    await openItem(page, PRESS);
+    await (await options(page, PRESS)).getByRole('button', { name: 'Do something else' }).click();
+    await sheet(page).getByRole('button', { name: 'Something else' }).click();
+    await sheet(page).getByLabel('Name of the exercise').fill('Sled push');
+    await sheet(page).getByRole('button', { name: 'Log it' }).click();
+  });
+  const entriesNow = async (page: Page): Promise<Record<string, unknown>[]> =>
+    (await entries(page, 'correction')).flatMap((e) => (e.log.actions as { entry: Record<string, unknown> }[]).map((a) => a.entry));
+  const expected = [
+    { kind: 'fixed', slot: 'bss_jump', done: true },
+    { kind: 'explosive', slot: 'jump_shrug', cut: false },
+    { kind: 'explosive', slot: 'db_pp_explosive', cut: false },
+  ];
+
+  test('from the done row; and checking the corrected entry again is no change', async ({ page }) => {
+    const change = async (slot: string): Promise<void> => {
+      await page.locator('.done-row').click();
+      await page.locator(`[data-done="${slot}"]`).click();
+      await sheet(page).getByRole('button', { name: 'Change', exact: true }).click();
+    };
+    for (const slot of slots) {
+      await change(slot);
+      await sheet(page).getByRole('button', { name: 'Check the change' }).click();
+      await sheet(page, 'Check the change').getByRole('button', { name: 'Save changes' }).click();
+    }
+    expect(await entriesNow(page)).toMatchObject(expected);
+    await expect(page.locator('.done-row')).toContainText(/^3 done$/);
+    await change('jump_shrug');
+    await sheet(page).getByRole('button', { name: 'Check the change' }).click();
+    await expect(sheet(page)).toContainText('Nothing is different yet.');
+    expect(await entries(page, 'correction')).toHaveLength(3);
+  });
+
+  test('through Edit; an untouched logged entry stays no change there; Add saves an exercise at its planned values', async ({ page }) => {
+    await tab(page, 'History');
+    await page.locator('.session-row').first().click();
+    await editSession(page);
+    for (const slot of slots) await (await correct(page, slot)).getByRole('button', { name: 'Keep this change' }).click();
+    await saveChanges(page);
+    expect(await entriesNow(page)).toMatchObject(expected);
+    await editSession(page);
+    await (await correct(page, 'jump_shrug')).getByRole('button', { name: 'Keep this change' }).click();
+    await expect(sheet(page)).toContainText('Nothing is different yet.');
+    await page.keyboard.press('Escape'); // back to Edit, which waits under it
+    await expect(sheet(page, /^Edit /)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(await entries(page, 'correction')).toHaveLength(1);
+    // Add: 20 December is free; the deadlift day.
+    await tab(page, 'History');
+    await openAdd(page);
+    await sheet(page).getByLabel('When did you train?').fill('2026-12-20');
+    await sheet(page).getByRole('radio', { name: /^Deadlift day/ }).click();
+    await sheet(page).getByRole('button', { name: /^Next/ }).click();
+    await (await correct(page, 'jump_shrug')).getByRole('button', { name: 'Add it' }).click();
+    await expect(sheet(page).getByRole('button', { name: 'Check changes (1)' })).toBeEnabled();
+  });
 });
