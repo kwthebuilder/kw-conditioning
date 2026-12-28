@@ -82,5 +82,28 @@
 - Four cards. **Your numbers:** the two estimated maxes, each opening the lift's page, where changing the max is one row. **The programme:** the 25 weeks as marks (past done, this week doing, the rest next up), then the blocks with their dates. **Backup:** the status, back up now, set up, restore from GitHub, export, import, everything in the log, remove the token. **About:** the version.
 - The backup page is gone; its parts are rows and sheets. A refused import says so in a sheet and changes nothing.
 
+## 54. After the independent review
+
+Where this section and §42 to §53 differ, this section holds.
+
+- **Whether an earlier set fell short** is worked out from the sets as they stand when the exercise is logged. The athlete's answer counts only while the question still applies: changing an earlier set's reps discards it, and the question is asked again if it applies again. Whenever a short set will be recorded, the question says so with a way to change it.
+- **Working values of a sheet never outlive it.** Every sheet opens on what the draft or the log holds. Closing it without saving keeps nothing. What is saved is what the set holds afterwards, also when it equals the plan. A new weight replaces any chosen earlier for the sets after it. Reps nobody typed are not taken as an answer on an as-many-as-you-can set.
+- **A change the phone will not save** changes nothing. The state is stored first and only then used. A sheet, "Not saved", says what happened, to free space and try again, and offers a copy. It covers logging, skipping, closing, undo, corrections, a max set by hand, the tendon check, the length, import and restore. A second try makes one entry.
+- **The bottom 150 px belong to the tab bar and the undo pill.** The set being done, or its question, is scrolled clear of them. While the pill shows, its strip is opaque, so no control shows beside it or under it, wherever the page is scrolled.
+- **The done row and the warm-up's dot** open "So far" from the first tick, before anything is in the log.
+- **A pain score above 3:** the flare text shows in full before starting. Once the session is live, and on the finished screen, it is one row under the done row, "You reported tendon pain above 3", which opens the same text, unaltered, in a sheet.
+- **Groups follow their count:** "Pair, alternate these two"; "Group of three, alternate these three".
+- **Closing a session** names ticked sets that never reached the log ("1 Romanian deadlift set was ticked but never logged. Closing drops it.") and offers to log them first.
+- **Dates with no gym session:** a title and one line, nothing else: "The intensive", "The programme has finished", or "The programme has not started". No week past the last planned one is ever numbered, on any tab. The engine's reason is not shown.
+- **The session's "..."** is shown only while its sheet has a row.
+- **Names** keep their capital after a colon and in a sheet's title. Inside a sentence they are lower case, except words that always have a capital (Romanian, Spanish, Nordic, Bulgarian, Pallof).
+- **An item done in one step** is "Ticked, not logged yet", never "1 of 1 sets done", and has no "That was my last set".
+- Long unbroken words wrap inside their row.
+- **Switching day** asks first when a set is ticked or a weight, reps or reading was changed, and says what goes.
+- "Open since" gives the time and the day: "since 18:00 on Monday".
+- **A missing answer** is a darker field with a warning glyph and words. No box is drawn round it.
+- The page's frame colour follows light and dark. The manifest keeps the light value.
+- **A test single logged with the exercise on screen** moves the sets still to do to the new weights. Logging them as shown is not a change from the plan. Until 3.9 the form kept the old weight and the entry recorded a change.
+
 ### Tests
 Unit: `tests/draft.test.ts`, `tests/correct.test.ts`, `tests/tokens.test.ts`. Phone screen: `e2e/release40.e2e.ts`, `e2e/release40b.e2e.ts`; the earlier files take the new steps.
