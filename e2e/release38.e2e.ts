@@ -8,8 +8,17 @@
  * alternated with the Romanian deadlift; the split squat stands alone.
  * Synthetic data only: the initial state.
  */
-import { expect, test } from '@playwright/test';
-import { item, open, openItem, reopenAt, stored } from './helpers';
+import { expect, test, type Page } from '@playwright/test';
+import { card, dismiss, exerciseNames, open, openItem, reopenAt, row, sessionSheet, setWeight, sheet, stored, switchDay, tick, tickAll } from './helpers';
+
+/** The day's running-long and short-session lines, in the Out of time sheet. */
+async function timeLines(page: Page): Promise<string> {
+  await (await sessionSheet(page)).getByRole('button', { name: /^Out of time/ }).click();
+  const text = await sheet(page).innerText();
+  await dismiss(page);
+  return text;
+}
+const group = (page: Page, text: string) => page.locator('.next', { has: page.locator('.name', { hasText: text }) });
 
 const FRI_25_DEC = '2026-12-25T18:00:00+08:00'; // week 15
 const MON_28_DEC = '2026-12-28T18:00:00+08:00'; // week 16
@@ -19,39 +28,36 @@ const THU_28_JAN = '2027-01-28T18:00:00+08:00'; // week 20, Block 4
 
 test('§37 week 16 Day 2: jump shrug 2 sets, split squat jump, light push press, about 73 min', async ({ page }) => {
   await open(page, THU_31_DEC);
-  await page.getByRole('button', { name: 'Day 2', exact: true }).click();
-  await expect(page.locator('body')).toContainText('about 73 min, 80 max');
+  await switchDay(page, 2);
+  await expect(page.locator('body')).toContainText('About 73 min, 80 at most');
 
-  const shrug = item(page, 'Jump shrug');
+  await openItem(page, 'Jump shrug');
+  const shrug = card(page, 'Jump shrug');
   await expect(shrug).toContainText('2 sets in weeks 16 to 19. Use the same weight as last time: none is added, so do not work up to a heavier one.');
   await expect(shrug).toContainText('jump as high as you can');
 
   // Opened in turn: one exercise is open at a time.
   await openItem(page, 'Bulgarian split squat jump');
-  const jump = item(page, 'Bulgarian split squat jump');
-  await expect(jump).toBeVisible();
-  await expect(jump).toContainText('2 × 3 each side');
+  const jump = card(page, 'Bulgarian split squat jump');
+  await expect(jump).toContainText('2 sets of 3 each side');
   await expect(jump).toContainText('Bodyweight, shoes on, back foot on the bench.');
   await expect(jump).toContainText('hold until you are fully still');
 
   await openItem(page, 'Dumbbell push press, fast');
-  const press = item(page, 'Dumbbell push press, fast');
-  await expect(press).toBeVisible();
+  const press = card(page, 'Dumbbell push press, fast');
   await expect(press).toContainText('Moved here from Day 1 for weeks 16 to 19. First time: pick a light pair you can drive fast, then keep that pair every week.');
 
   // The three explosive items come first, in order; the deadlift follows them.
-  const names = await page.locator('.run-sheet .item:not(.warmup)').getByRole('heading').allInnerTexts();
-  expect(names.slice(0, 4)).toEqual(['Jump shrug', 'Bulgarian split squat jump', 'Dumbbell push press, fast', 'Deadlift']);
-  await expect(page.locator('.item.closed.todo', { hasText: 'Deadlift' })).toHaveCount(1);
-  await expect(page.locator('body')).toContainText('The split squat jump and the row go this time');
+  await page.reload();
+  expect((await exerciseNames(page)).slice(0, 4)).toEqual(['Jump shrug', 'Bulgarian split squat jump', 'Dumbbell push press, fast', 'Deadlift']);
+  expect(await timeLines(page)).toContain('The split squat jump and the row go this time');
 });
 
 test('§37 the split squat jump logs as done and moves nothing', async ({ page }) => {
   await open(page, THU_31_DEC);
-  await page.getByRole('button', { name: 'Day 2', exact: true }).click();
+  await switchDay(page, 2);
   await openItem(page, 'Bulgarian split squat jump');
-  const jump = item(page, 'Bulgarian split squat jump');
-  await jump.getByRole('button', { name: 'Done', exact: true }).click();
+  await tickAll(page, 'Bulgarian split squat jump');
   const s = await stored(page);
   expect(s.log.at(-1)!.log).toMatchObject({ kind: 'fixed', slot: 'bss_jump', done: true });
   expect(s.explosive ?? {}).toEqual({});
@@ -59,70 +65,75 @@ test('§37 the split squat jump logs as done and moves nothing', async ({ page }
 
 test('§37 a held jump shrug: a clean session adds no weight and says so', async ({ page }) => {
   await open(page, THU_31_DEC);
-  await page.getByRole('button', { name: 'Day 2', exact: true }).click();
-  const shrug = item(page, 'Jump shrug');
-  await shrug.getByRole('spinbutton', { name: 'Weight', exact: true }).fill('60');
-  await shrug.getByRole('button', { name: 'Log', exact: true }).click();
+  await switchDay(page, 2);
+  await openItem(page, 'Jump shrug');
+  const shrug = card(page, 'Jump shrug');
+  await setWeight(page, 'Jump shrug', '60');
+  await tickAll(page, 'Jump shrug');
+  await shrug.getByRole('group', { name: 'Did a set slow down and get cut short?' }).getByRole('button', { name: 'No' }).click();
   expect((await stored(page)).explosive).toMatchObject({ jump_shrug: { load: 60, clean_streak: 0 } });
 
   // The next week it offers the same weight, says it is held, and logging it moves nothing.
   await reopenAt(page, THU_7_JAN);
-  await page.getByRole('button', { name: 'Day 2', exact: true }).click();
+  await switchDay(page, 2);
+  await openItem(page, 'Jump shrug');
   await expect(shrug).toContainText('60 kg');
   await expect(shrug).toContainText('Keep this weight: no more goes on this lift. If you use a different one, log it.');
   await expect(shrug).not.toContainText('it goes up 2.5 kg');
-  await shrug.getByRole('button', { name: 'Log', exact: true }).click();
-  await expect(page.locator('body')).toContainText('Stay at 60 kg. No more weight goes on this lift.');
+  const sets = await shrug.locator('.set').count();
+  await tick(page, 'Jump shrug', sets);
+  await shrug.getByRole('button', { name: 'No', exact: true }).click();
+  await page.locator('.done-row').click();
+  await expect(sheet(page)).toContainText('Stay at 60 kg. No more weight goes on this lift.');
   expect((await stored(page)).explosive).toMatchObject({ jump_shrug: { load: 60, clean_streak: 0 } });
 });
 
 test('§37 week 16 Day 1: no light push press, about 65 min', async ({ page }) => {
   await open(page, MON_28_DEC);
-  await page.getByRole('button', { name: 'Day 1', exact: true }).click();
-  await expect(page.locator('body')).toContainText('about 65 min, 80 max');
+  await switchDay(page, 1);
+  await expect(page.locator('body')).toContainText('About 65 min, 80 at most');
   await expect(page.getByText('Dumbbell push press, fast')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Trap-bar jump', exact: true })).toBeVisible();
+  await expect(row(page, 'Trap-bar jump')).toBeVisible();
 });
 
 test('§37 the seated abduction alternates with the Romanian deadlift on Day 1; the split squat stands alone on Day 2', async ({ page }) => {
   await open(page, MON_28_DEC);
-  await page.getByRole('button', { name: 'Day 1', exact: true }).click();
-  await expect(page.locator('body')).toContainText('the Romanian deadlift or the abduction.');
-  await expect(page.locator('body')).toContainText('the dumbbell Romanian deadlift with the seated abduction, and 1 set of the push press.');
+  await switchDay(page, 1);
+  const day1 = await timeLines(page);
+  expect(day1).toContain('the Romanian deadlift or the abduction.');
+  expect(day1).toContain('the dumbbell Romanian deadlift with the seated abduction, and 1 set of the push press.');
+  const pair = group(page, 'Seated hip abduction');
+  await expect(pair.locator('.label')).toContainText('alternate these two');
+  expect(await pair.locator('.name').allInnerTexts()).toEqual(['Romanian deadlift, dumbbells', 'Seated hip abduction']);
   await openItem(page, 'Seated hip abduction');
-  const pair = page.locator('.group', { hasText: 'Seated hip abduction' });
-  await expect(pair).toContainText('Superset: alternate the two');
-  expect(await pair.locator('.item').getByRole('heading').allInnerTexts()).toEqual(['Romanian deadlift, dumbbells', 'Seated hip abduction']);
-  await expect(item(page, 'Seated hip abduction')).toContainText('Moved here from Day 2 for weeks 16 to 19. Alternate it with the Romanian deadlift.');
+  await expect(page.locator('.live .pairtag')).toHaveText('Pair · alternate these two');
+  await expect(card(page, 'Seated hip abduction')).toContainText('Moved here from Day 2 for weeks 16 to 19. Alternate it with the Romanian deadlift.');
 
   await reopenAt(page, THU_31_DEC);
-  await page.getByRole('button', { name: 'Day 2', exact: true }).click();
-  await expect(page.locator('body')).toContainText('Never cut the jump shrug, the deadlift or the press.');
-  await expect(page.locator('.item.closed.todo', { hasText: 'Seated hip abduction' })).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Seated hip abduction', exact: true })).toHaveCount(0);
-  const squat = page.locator('.item.closed.todo', { hasText: 'Bulgarian split squat, 3 s lowering' });
-  await expect(squat).toHaveCount(1);
-  await expect(page.locator('.group', { hasText: 'Bulgarian split squat, 3 s lowering' })).not.toContainText('Superset');
+  await switchDay(page, 2);
+  expect(await timeLines(page)).toContain('Never cut the jump shrug, the deadlift or the press.');
+  await expect(row(page, 'Seated hip abduction')).toHaveCount(0);
+  await expect(row(page, 'Bulgarian split squat, 3 s lowering')).toHaveCount(1);
+  await expect(group(page, 'Bulgarian split squat, 3 s lowering').locator('.label')).not.toContainText('alternate');
 });
 
 test('§37 week 15 and Block 4 read as before', async ({ page }) => {
   await open(page, FRI_25_DEC);
-  await page.getByRole('button', { name: 'Day 2', exact: true }).click();
-  await expect(page.locator('body')).toContainText('about 68 min, 80 max');
-  await expect(page.locator('.group', { hasText: 'Seated hip abduction' })).toContainText('Superset: alternate the two');
-  await expect(page.locator('.group', { hasText: 'Seated hip abduction' })).toContainText('Bulgarian split squat, 3 s lowering');
+  await switchDay(page, 2);
+  await expect(page.locator('body')).toContainText('About 68 min, 80 at most');
+  await expect(group(page, 'Seated hip abduction').locator('.label')).toContainText('alternate these two');
+  await expect(group(page, 'Seated hip abduction')).toContainText('Bulgarian split squat, 3 s lowering');
   await expect(page.getByText('Bulgarian split squat jump')).toHaveCount(0);
   await expect(page.getByText('Dumbbell push press, fast')).toHaveCount(0);
 
   await open(page, THU_28_JAN);
-  await page.getByRole('button', { name: 'Day 2', exact: true }).click();
-  await expect(page.locator('body')).toContainText('about 68 min, 80 max');
-  await expect(page.locator('.group', { hasText: 'Seated hip abduction' })).toContainText('Superset: alternate the two');
-  await expect(page.locator('.group', { hasText: 'Seated hip abduction' })).toContainText('Bulgarian split squat, 3 s lowering');
+  await switchDay(page, 2);
+  await expect(page.locator('body')).toContainText('About 68 min, 80 at most');
+  await expect(group(page, 'Seated hip abduction').locator('.label')).toContainText('alternate these two');
+  await expect(group(page, 'Seated hip abduction')).toContainText('Bulgarian split squat, 3 s lowering');
   await expect(page.getByText('Bulgarian split squat jump')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Day 1', exact: true }).click();
-  await expect(page.locator('.item.closed.todo', { hasText: 'Seated hip abduction' })).toHaveCount(0);
-  await expect(page.locator('.group', { hasText: 'Romanian deadlift, dumbbells' })).not.toContainText('Superset');
-  await openItem(page, 'Dumbbell push press, fast');
-  await expect(page.getByText('Dumbbell push press, fast').first()).toBeVisible();
+  await switchDay(page, 1);
+  await expect(row(page, 'Seated hip abduction')).toHaveCount(0);
+  await expect(group(page, 'Romanian deadlift, dumbbells').locator('.label')).not.toContainText('alternate');
+  await expect(row(page, 'Dumbbell push press, fast')).toBeVisible();
 });

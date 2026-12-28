@@ -152,8 +152,15 @@ export async function skip(page: Page, name: string, reason = 'No reason'): Prom
   await sheet(page, /^Skip/).getByRole('button', { name: reason }).click();
 }
 
+/** Tap Start and tick the warm-up, so the first exercise is open. */
+export async function start(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await page.getByRole('button', { name: 'Done: warm-up' }).click();
+}
+
 /** Skip whatever exercise is open and not done, with no reason. */
 export async function skipNext(page: Page): Promise<void> {
+  if (await page.getByRole('button', { name: 'Start', exact: true }).count()) await start(page);
   const name = await page.locator('.live .ex', { has: page.locator('h2:not(.quiet-title)') }).first().getByRole('heading').innerText();
   await skip(page, name);
 }
