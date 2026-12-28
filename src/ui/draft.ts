@@ -150,8 +150,9 @@ export function endEarly(spec: Spec, ex: ExerciseDraft): ExerciseDraft {
 
 /**
  * Change a set: a done one alone, or a set to come, whose weight then holds
- * for every set after it. What is given is what the set holds afterwards,
- * whatever it held before. An answer about the earlier sets goes when one of
+ * for every set after it. Only what the athlete changed is given, and the set
+ * holds it from then on, also when it equals the plan; the rest goes on
+ * following the plan if it did. An answer about the earlier sets goes when one of
  * them changes: it was about something else (ui_spec_v1_13.md §54).
  */
 export function changeSet(spec: Spec, ex: ExerciseDraft, index: number, v: { load?: number; reps?: number }): ExerciseDraft {

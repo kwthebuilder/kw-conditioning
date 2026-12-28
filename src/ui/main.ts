@@ -527,7 +527,7 @@ function showNext(): void {
   }
 }
 /** The bottom of the screen is the tab bar's and the undo pill's: index.html keeps the same height as --kept. */
-const KEPT_CLEAR = 150;
+const KEPT_CLEAR = 162;
 /** After a tick only as much scrolling as it takes to see the next set, clear of the undo pill. */
 function showDoing(): void {
   document.querySelector('.live .answer, .live .set.now')?.scrollIntoView({ block: 'nearest' });
@@ -604,7 +604,7 @@ function changeDraftSet(slot: string, index: number, v: FormValues, tick: boolea
   const range = loadRange(slot, cfg);
   if (v.load == null) app.errors.set(fk, 'Enter the weight.');
   else if (range && (v.load < range[0] || v.load > range[1])) app.errors.set(fk, rangeText(range));
-  else if (v.ownReps && v.reps == null) app.errors.set(fk, 'Enter the reps.');
+  else if (v.reps == null && v.shown?.reps != null) app.errors.set(fk, 'Enter the reps.');
   else {
     // Changing a weight before Start is not starting: it waits with the screen.
     const draft = draftFor(now.live, false);
@@ -612,10 +612,12 @@ function changeDraftSet(slot: string, index: number, v: FormValues, tick: boolea
     app.errors.delete(fk);
     const back = snapshot();
     app.sheet = null;
-    // What was in the sheet is what the draft holds. Reps nobody typed are the plan's, which the draft has already.
-    const changed = changeSet(spec, ex, index, { load: v.load, ...(v.ownReps && v.reps != null ? { reps: v.reps } : {}) });
-    setDraft(withExercise(draft, slot, changed));
-    if (!tick && JSON.stringify(changed) !== JSON.stringify(ex)) {
+    // Only a field the athlete changed becomes their choice; the others go on as they were, following the plan if they did.
+    const chosen = { ...(v.load !== v.shown?.load ? { load: v.load } : {}), ...(v.reps != null && v.reps !== v.shown?.reps ? { reps: v.reps } : {}) };
+    const any = Object.keys(chosen).length > 0;
+    if (!any && !tick) return render();
+    if (any) setDraft(withExercise(draft, slot, changeSet(spec, ex, index, chosen)));
+    if (!tick) {
       app.focus = { key: now.live.key, open: slot };
       render();
       showDoing();

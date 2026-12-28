@@ -183,7 +183,9 @@ function changeSheet(app: App, ctx: Ctx, it: LiveItem, sheet: Extract<Sheet, { k
   const i = sheet.index;
   const done = ex.sets[i];
   const fk = `change|${it.slot}|${i}`;
-  const v: FormValues = app.forms.get(fk) ?? { load: done ? done.load : (loadAt(s, ex, i) ?? s.hint ?? null), reps: done ? (i === ex.sets.length - 1 && answering(s, ex) ? (ex.answer.reps ?? null) : done.reps) : repsAt(s, ex, i) };
+  const shown = { load: done ? done.load : loadAt(s, ex, i), reps: done ? (i === ex.sets.length - 1 && answering(s, ex) ? (ex.answer.reps ?? null) : done.reps) : repsAt(s, ex, i) };
+  const v: FormValues = app.forms.get(fk) ?? { load: shown.load ?? s.hint ?? null, reps: shown.reps, shown };
+  const noReps = v.reps == null && v.shown?.reps != null;
   app.forms.set(fk, v);
   const range = loadRange(it.slot, ctx.config);
   const err = app.errors.get(fk);
@@ -191,8 +193,8 @@ function changeSheet(app: App, ctx: Ctx, it: LiveItem, sheet: Extract<Sheet, { k
   const note = done && !last ? 'This changes that set only.' : i < totalSets(s, ex) - 1 ? 'The weight holds for the sets after it too.' : '';
   return sheetShell(`${it.name}, set ${i + 1}`, ctx.closeSheet,
     h('div', { class: 'fields' },
-      stepper({ label: 'Weight', unit: PER_HAND.has(it.slot) ? 'kg per hand' : 'kg', value: v.load ?? null, step: loadStep(it.slot), start: s.load ?? s.hint ?? range?.[0] ?? 0, ...(range ? { min: range[0], max: range[1] } : {}), onChange: (x) => (v.load = x), invalid: err !== undefined && !(v.ownReps && v.reps == null) }).el,
-      s.type === 'explosive' ? null : stepper({ label: 'Reps', value: v.reps ?? null, step: 1, start: s.reps ?? s.rep_range?.[0] ?? 1, integer: true, onChange: (x) => { v.reps = x; v.ownReps = true; }, invalid: err !== undefined && v.ownReps === true && v.reps == null }).el),
+      stepper({ label: 'Weight', unit: PER_HAND.has(it.slot) ? 'kg per hand' : 'kg', value: v.load ?? null, step: loadStep(it.slot), start: s.load ?? s.hint ?? range?.[0] ?? 0, ...(range ? { min: range[0], max: range[1] } : {}), onChange: (x) => (v.load = x), invalid: err !== undefined && !noReps }).el,
+      s.type === 'explosive' ? null : stepper({ label: 'Reps', value: v.reps ?? null, step: 1, start: s.reps ?? s.rep_range?.[0] ?? 1, integer: true, onChange: (x) => (v.reps = x), invalid: err !== undefined && noReps }).el),
     err ? h('p', { class: 'err', role: 'alert' }, glyph('warn'), err) : null,
     sub([note, s.type === 'explosive' ? 'The log keeps the weight of your last set.' : 'The log keeps the weight and reps of your last set.'].filter(Boolean).join(' ')),
     mainButton(sheet.tick ? 'Done' : 'Save', () => ctx.changeSet(it.slot, i, v, sheet.tick === true), { wide: true, tick: sheet.tick === true }));

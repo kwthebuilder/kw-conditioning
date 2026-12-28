@@ -14,6 +14,8 @@ import { PER_HAND, RIR_OPTIONS, specFromPlan, type Spec } from './spec';
 const sub = (t: string, cls = ''): HTMLElement => h('p', { class: `sub ${cls}`.trim() }, t);
 const lower = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
 export const errorLine = (text: string | undefined): HTMLElement | null => (text ? h('p', { class: 'err', role: 'alert' }, glyph('warn'), text) : null);
+/** A correction that changes nothing would mark the entry as changed. */
+const SAME = 'Nothing is different yet.';
 const q = (text: string): HTMLElement => h('p', { class: 'q' }, text);
 
 /** What a correction sheet is about: the entry, the plan, and where its result goes. */
@@ -65,6 +67,10 @@ export function correctSheet(app: App, ctx: Ctx, t: Target): HTMLElement {
   const err = app.errors.get(key);
   const range = loadRange(slot, ctx.config);
   const submit = (): void => {
+    if (init && JSON.stringify(entryFrom(s, v, init)) === JSON.stringify(entryFrom(s, valuesOf(s, init), init))) {
+      app.errors.set(key, SAME);
+      return ctx.rerender();
+    }
     const b = entryFrom(s, v, init, range, range ? rangeText(range) : '');
     if (!b.ok) {
       app.errors.set(key, b.error);
@@ -154,6 +160,10 @@ export function singleSheet(app: App, ctx: Ctx, step: ReplayStep): HTMLElement {
     mainButton(ctx.edit ? 'Keep this change' : 'Check the change', () => {
       if (v.single == null || v.rir == null) {
         app.errors.set(fk, v.single == null ? 'Enter the weight of the single.' : 'Choose how many reps you had left.');
+        return ctx.rerender();
+      }
+      if (v.single === log.load && v.rir === log.rir) {
+        app.errors.set(fk, SAME);
         return ctx.rerender();
       }
       const entry: AnyLog = { kind: 'single', lift: log.lift, date: log.date, load: v.single, rir: v.rir };

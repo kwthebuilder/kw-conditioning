@@ -16,8 +16,8 @@ export interface FormValues {
   rir?: number | null;
   missed?: boolean;
   tempo?: boolean;
-  /** The change sheet: the reps were typed, so they are the athlete's and not the plan's. */
-  ownReps?: boolean;
+  /** The change sheet: what it showed when it opened. Only a field that differs from it was changed. A suggested first weight is no weight yet. */
+  shown?: { load: number | null; reps: number | null };
   value?: number | null;
   sets?: number | null;
   cut?: boolean;

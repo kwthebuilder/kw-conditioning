@@ -39,7 +39,7 @@
         --chosen: var(--card);
         --white: #FFFFFF;
         /* The bottom of the screen: the tab bar, and room for the undo pill above it. */
-        --kept: calc(150px + env(safe-area-inset-bottom, 0px));
+        --kept: calc(162px + env(safe-area-inset-bottom, 0px));
         --safe-t: env(safe-area-inset-top, 0px);
         --safe-b: env(safe-area-inset-bottom, 0px);
         color-scheme: light;
@@ -82,7 +82,7 @@
         margin: 0 auto;
         max-width: 40rem;
         min-height: 100vh;
-        padding: calc(20px + var(--safe-t)) 20px calc(14px + var(--kept));
+        padding: calc(20px + var(--safe-t)) 20px calc(2px + var(--kept));
         background: var(--bg);
         color: var(--text);
         font: 400 17px/22px -apple-system, system-ui, "SF Pro Text", sans-serif;
@@ -284,7 +284,7 @@
       /* undo pill and tab bar: the only things that float */
       .dock { position: fixed; left: 0; right: 0; bottom: calc(94px + var(--safe-b)); z-index: 9; display: grid; justify-items: center; pointer-events: none; }
       /* While the pill shows, its strip of the screen is its own: nothing that can be tapped shows beside or under it. */
-      .dock:has(.undo-pill)::before { content: ''; position: fixed; left: 0; right: 0; bottom: 0; height: var(--kept); background: var(--bg); pointer-events: auto; }
+      .dock:has(.undo-pill)::before { content: ''; position: fixed; left: 0; right: 0; bottom: 0; height: var(--kept); background: linear-gradient(transparent, var(--bg) 24px); pointer-events: auto; }
       .undo-pill { position: relative; pointer-events: auto; display: flex; align-items: center; gap: 8px; min-height: 44px; max-width: calc(100vw - 40px); padding: 0 16px 0 12px; border-radius: 999px; background: var(--card); box-shadow: var(--shadow); font-size: 15px; line-height: 20px; font-weight: 600; }
       .undo-pill .g { width: 18px; height: 18px; stroke: var(--text-2); }
       .tabs { position: fixed; left: 24px; right: 24px; bottom: calc(22px + var(--safe-b)); z-index: 10; max-width: 38rem; height: 62px; margin: 0 auto; padding: 0 6px; border-radius: 31px; background: color-mix(in srgb, var(--card) 95%, transparent); box-shadow: var(--shadow); display: grid; grid-template-columns: repeat(3, 1fr); align-items: center; }
