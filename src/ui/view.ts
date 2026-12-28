@@ -12,7 +12,7 @@ import { DOUBLES_PCT, mesocycleOn, roundLoad, slotOfLog } from '../engine';
 import type { AnyLog, CorrectionAction, PlanItem, ReplayStep, SessionDay, SingleLog, SkipReason } from '../engine';
 import { WHOLE_SESSION, type App, type Ctx, type Draft, type FormValues, type Screen, type Sheet, type Tab } from './app';
 import { DEFAULT_OWNER, DEFAULT_REPO } from './backup';
-import { chevron, glyph, notice, tabBar } from './components';
+import { chevron, glyph, tabBar } from './components';
 import { calculator, checkbox, choices, h, stepper, type Child } from './dom';
 import { historyBody, liftScreen } from './history';
 import { logState } from './live';

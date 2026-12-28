@@ -6,18 +6,18 @@
  */
 import { INITIAL_STATE, PROGRAMME_CONFIG } from '../config/load';
 import type { IsoDate, LiftId, State } from '../config/types';
-import { amend, AmendError, defaultDay, isCarrySlot, planSnapshot, prescribe, programmeWeek, roundLoad, sameTarget, slotOfLog, update } from '../engine';
+import { amend, AmendError, defaultDay, isCarrySlot, planSnapshot, prescribe, roundLoad, sameTarget, slotOfLog, update } from '../engine';
 import type { AnyLog, BarbellOutcome, CorrectionAction, CorrectionLog, ReplayStep, SessionDay, SessionResult } from '../engine';
-import { WHOLE_SESSION, type AddView, type App, type Ctx, type Draft, type FinishView, type LiveView, type Screen, type Sheet, type TodayState } from './app';
+import { WHOLE_SESSION, type AddView, type App, type Ctx, type Draft, type FinishView, type LiveView, type Screen, type TodayState } from './app';
 import { exportMarkdown, importMarkdown, localStorageStore, memoryStore, type Store } from '../storage';
 import { checkRepo, pullLatest, pushExport, SyncError, type SyncSettings } from '../storage/sync';
 import { browserDeps, lastBackup, loadSettings, pending, saveSettings, whenText } from './backup';
 import {
-  allTicked, buildLog, changeSet, endEarly, exerciseOf, hasLoad, loadAt, needsAnswer, newDraft, parseDraft, singleKey, tickedCount, tickTo, totalSets, withExercise, withoutExercise, WARMUP,
+  allTicked, buildLog, changeSet, endEarly, exerciseOf, hasLoad, loadAt, needsAnswer, newDraft, parseDraft, singleKey, tickedCount, tickTo, totalSets, withExercise, withoutExercise,
   type Answer, type SessionDraft,
 } from './draft';
 import { glyph } from './components';
-import { liveItems, openItems, type LiveItem } from './live';
+import { liveItems, type LiveItem } from './live';
 import { APP_VERSION } from '../version';
 import { readTextFile, shareOrDownload } from './io';
 import {
@@ -455,12 +455,16 @@ function closeForms(): void {
   app.lost = null;
 }
 
-/** After a log the open exercise comes to the top of the screen; a finished session is shown from its top. */
+/**
+ * After a log, or when an exercise is opened: the whole page from its top, map
+ * included, when the set being done is in view there; else the open exercise
+ * comes to the top of the screen (ui_spec_v1_13.md §45).
+ */
 function showNext(): void {
   if (app.screen.kind !== 'today') return;
-  const card = document.querySelector('.live');
-  if (card) card.scrollIntoView({ block: 'start' });
-  else window.scrollTo({ top: 0 });
+  window.scrollTo({ top: 0 });
+  const now = document.querySelector('.live .answer, .live .set.now');
+  if (now && now.getBoundingClientRect().bottom > window.innerHeight - 150) document.querySelector('.live')!.scrollIntoView({ block: 'start' });
 }
 /** After a tick only as much scrolling as it takes to see the next set. */
 function showDoing(): void {
@@ -1126,7 +1130,7 @@ function render(): void {
     focusSlot: (slot) => {
       const it = items.find((i) => i.slot === slot);
       // In a pair, the one tapped takes the next turn.
-      if (it?.pair && app.draft?.key === live.key) setDraft({ ...app.draft, lead: slot });
+      if (it?.pair) setDraft({ ...draftFor(live, false), lead: slot });
       app.focus = { key: live.key, open: slot };
       render();
       showNext();

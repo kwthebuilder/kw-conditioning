@@ -3,8 +3,8 @@
  * and the words that go with it. Pure: no DOM, no clock.
  */
 import type { BarbellMode, IsoDate, Position, ProgrammeConfig } from '../config/types';
-import { isCarrySlot, mesocycleOn, slotOfLog } from '../engine';
-import type { AnyLog, PlanItem, RampSet, ReplayStep, Session, SessionSlotItem, SingleReason } from '../engine';
+import { isCarrySlot, mesocycleOn } from '../engine';
+import type { PlanItem, RampSet, Session, SessionSlotItem, SingleReason } from '../engine';
 import { lightWeekText, numberWord, plannedText } from './model';
 
 export type SpecType = 'barbell' | 'rdl' | 'slot' | 'fixed' | 'explosive' | 'cmj' | 'phase_test';
