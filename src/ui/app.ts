@@ -66,7 +66,7 @@ export type Sheet =
   /** One thing to be told, such as a refused import. */
   | { kind: 'said'; title: string; text: string }
   /** The phone refused to keep a change; nothing moved. */
-  | { kind: 'unsaved'; retry: () => void }
+  | { kind: 'unsaved'; retry: () => void; /** It is about ticked sets, which stay on screen. */ draft?: boolean }
   | { kind: 'history' | 'recordoptions' | 'savecopy' | 'setupbackup' | 'everything' }
   | { kind: 'check'; date: IsoDate }
   | { kind: 'tm'; lift: LiftId }
@@ -131,6 +131,8 @@ export interface App {
   showEarlier: boolean;
   /** The sets ticked and not yet in the log, and when the session was started. */
   draft: SessionDraft | null;
+  /** The draft as the phone last kept it, while the one on screen could not be saved. */
+  unsaved: { kept: SessionDraft | null } | null;
   undo: Undo | null;
   /** The session just finished, so its closing card shows even when it was carried on from yesterday. */
   closing: string | null;
@@ -277,6 +279,8 @@ export interface Ctx {
   reviewAdd: () => void;
   carryOn: () => void;
   closeIt: () => void;
+  /** Try once more to keep the ticked sets. */
+  retryDraft: () => void;
   startToday: () => void;
   showEarlier: () => void;
   openTm: (lift: LiftId) => void;

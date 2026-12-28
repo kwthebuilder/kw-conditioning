@@ -132,6 +132,7 @@ function running(app: App, ctx: Ctx): Child[] {
   out.push(sessionMap(dots, live.stale ? null : live.startedAt ? '' : null, pick, `${doneItems.length} of ${items.length} finished${now ? `. Now: ${now.name}` : ''}. Go to an exercise`));
   if (live.stale) out.push(h('section', { class: 'card ask left-open' }, h('h2', { class: 'ask-q' }, `This has been open since ${at} on ${weekdayName(live.date)}`), h('p', { class: 'sub' }, "If you're done, close it. You can still fill in what's missing."), quietButton('Close the session', ctx.finish, true)));
   out.push(doneRow(ctx, doneItems.filter((i) => !(open.length > 1 && isOpen.has(i.slot))).map((i) => ({ slot: i.slot, ok: i.state !== 'skipped' }))));
+  if (app.unsaved) out.push(h('div', { class: 'card unsaved' }, notice('', h('p', {}, 'Your latest ticks and changes are not saved on this phone yet.')), quietButton('Try again', ctx.retryDraft)));
   out.push(flareRow(ctx));
   // Live, the unanswered question steps back to one row, so the set being done leads.
   if (ctx.sessionCheck !== undefined) out.push(h('div', { class: 'card rows check-row' }, listRow({ title: 'Tendon check not answered', chev: true, onclick: () => ctx.openSheet({ kind: 'check', date: ctx.sessionCheck! }) })));

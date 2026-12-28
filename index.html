@@ -189,6 +189,10 @@
       .set .w, .answer .w { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; align-content: center; column-gap: 0.28em; overflow-wrap: anywhere; font-size: 17px; line-height: 22px; font-weight: 400; }
       .set .w b { font-weight: 600; }
       .set .note { flex: none; padding-right: 6px; font-size: 15px; line-height: 20px; color: var(--text-2); }
+      .unsaved-mark { display: flex; align-items: center; gap: 6px; flex: none; font-size: 15px; line-height: 20px; color: var(--text); }
+      .unsaved-mark .g { width: 16px; height: 16px; stroke-width: 1.8; stroke: currentColor; }
+      .unsaved + .check-row { margin-top: 8px; }
+      .unsaved { margin-top: 8px; display: grid; gap: 10px; justify-items: start; }
       .set.done { min-height: 44px; }
       .set.done .dot { background: var(--kb); }
       .set.done .w, .set.done .w b { font-weight: 400; color: var(--text-2); }

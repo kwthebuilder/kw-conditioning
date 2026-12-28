@@ -133,6 +133,7 @@ const app: App = {
   restReason: undefined,
   showEarlier: false,
   draft: parseDraft(pref(DRAFT_KEY)),
+  unsaved: null,
   undo: null,
   closing: null,
   lost: null,
@@ -256,8 +257,31 @@ function itemsOf(live: LiveView): LiveItem[] {
 // ---------------------------------------------------------------------
 
 function setDraft(d: SessionDraft | null): void {
+  const kept = app.draft;
   app.draft = d;
-  setPref(DRAFT_KEY, d ? JSON.stringify(d) : null);
+  if (keepDraft() || app.unsaved) return;
+  app.unsaved = { kept };
+  // Said once per failure. The step being taken draws the screen first; if it does not, this does.
+  tellUnsaved = true;
+  queueMicrotask(() => { if (tellUnsaved) render(); });
+}
+let tellUnsaved = false;
+
+/** Puts the draft on screen on the phone, all of it. True when the phone has it. */
+function keepDraft(): boolean {
+  try {
+    if (app.draft) window.localStorage.setItem(DRAFT_KEY, JSON.stringify(app.draft));
+    else window.localStorage.removeItem(DRAFT_KEY);
+  } catch {
+    return false;
+  }
+  app.unsaved = null;
+  tellUnsaved = false;
+  return true;
+}
+function retryDraft(): void {
+  app.sheet = keepDraft() ? null : { kind: 'unsaved', retry: retryDraft, draft: true };
+  render();
 }
 
 /** The live session's draft. `begin` starts the session now if nothing has yet. */
@@ -846,6 +870,11 @@ function dropWorkingValues(): void {
 
 function render(): void {
   tidyDraft();
+  if (app.sheet?.kind === 'unsaved') tellUnsaved = false;
+  else if (tellUnsaved && !app.sheet) {
+    tellUnsaved = false;
+    app.sheet = { kind: 'unsaved', retry: retryDraft, draft: true };
+  }
   dropWorkingValues();
   const h = history();
   const groups = sessions();
@@ -1138,6 +1167,7 @@ function render(): void {
       const g = unfinishedGroup();
       if (g) askToFinish(g);
     },
+    retryDraft,
     startToday: () => {
       app.startToday = true;
       app.closing = null;
@@ -1536,6 +1566,12 @@ let buzzedFor: string | null = null;
 
 /** Updates the times on screen in place, once a second. */
 function tickClocks(): void {
+  // Ticks the phone would not keep are saved as soon as it will. While something is being typed the marks go in place, so none of it is lost.
+  if (app.unsaved && keepDraft()) {
+    if (app.sheet?.kind === 'unsaved' && app.sheet.draft) app.sheet = null;
+    if (!app.sheet && !(document.activeElement instanceof HTMLInputElement)) return render();
+    for (const e of document.querySelectorAll('.unsaved, .unsaved-mark')) e.remove();
+  }
   const now = Date.now();
   const d = app.draft;
   const el = d?.lastTickAt ? now - Date.parse(d.lastTickAt) : 0;

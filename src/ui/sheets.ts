@@ -328,10 +328,10 @@ export const FLARE_TITLE = 'Above 3/10 today: your flare protocol';
 export const FLARE_NOTE = "The app doesn't change any weights for this. You decide what to do today.";
 
 /** The phone refused to keep a change. Nothing moved, so the same step can be taken again. */
-function unsavedSheet(app: App, ctx: Ctx, retry: () => void): HTMLElement {
+function unsavedSheet(app: App, ctx: Ctx, retry: () => void, draft: boolean): HTMLElement {
   return sheetShell('Not saved', ctx.closeSheet,
-    h('div', { class: 'notice' }, glyph('warn'), h('p', {}, 'Your phone would not save this, most likely because its storage is full. Nothing was logged or changed, and what was there before is safe.')),
-    sub('Free some space on the phone, then try again. If it keeps happening, export a copy so your log is safe somewhere else.'),
+    h('div', { class: 'notice' }, glyph('warn'), h('p', {}, `Your phone would not save this, most likely because its storage is full. ${draft ? 'It is still on the screen, but closing or reloading the app now would lose it.' : 'Nothing was logged or changed, and what was there before is safe.'}`)),
+    sub(draft ? 'Free some space on the phone, then try again. If it keeps happening, export a copy: it holds everything in your log, but not sets that are only ticked.' : 'Free some space on the phone, then try again. If it keeps happening, export a copy so your log is safe somewhere else.'),
     app.lastExport ? h('p', { class: 'said' }, app.lastExport) : null,
     mainButton('Try again', retry, { wide: true }),
     quietButton('Export a copy', ctx.exportNow, true));
@@ -367,7 +367,7 @@ export function anySheet(app: App, ctx: Ctx, sheet: Sheet): HTMLElement | null {
     case 'tendon': return tendonSheet(app, ctx, sheet.date);
     case 'donelist': return ctx.shown || ctx.running ? doneSheet(app, ctx, ctx.shown) : null;
     case 'flare': return sheetShell(FLARE_TITLE, ctx.closeSheet, h('p', { class: 'said' }, FLARE_PROTOCOL), sub(FLARE_NOTE));
-    case 'unsaved': return unsavedSheet(app, ctx, sheet.retry);
+    case 'unsaved': return unsavedSheet(app, ctx, sheet.retry, sheet.draft === true);
     case 'changed': return ctx.finishView ? changedSheet(ctx) : null;
     case 'length': return ctx.finishView ? lengthSheet(app, ctx) : null;
     default: return exerciseSheets(app, ctx, sheet);

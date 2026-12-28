@@ -3,7 +3,7 @@
  * set, the rest pill, the last set's question, and the words for this moment.
  */
 import { h, calculator, stepper, type Child } from './dom';
-import { answering, exerciseOf, hasLoad, loadAt, repsAt, shortSets, singleKey, totalSets, WARMUP } from './draft';
+import { answering, exerciseOf, hasLoad, loadAt, repsAt, shortSets, singleKey, tickUnsaved, totalSets, WARMUP } from './draft';
 import { alternate, badge, capsules, glyph, mainButton, moreButton, quietButton } from './components';
 import type { LiveItem } from './live';
 import { clockText, kg, lastLogged, loadText, numberWord, POSITION_LABEL, POSITION_PCT, shortDid, tissueTags } from './model';
@@ -93,6 +93,9 @@ export function restPill(app: App, now: number): HTMLElement | null {
   return h('div', { class: 'restpill', role: 'timer' }, glyph('clock'), 'Resting ', h('b', { class: 'rest-time' }, clockText(now - Date.parse(at))));
 }
 
+/** Beside a tick the phone has not kept. */
+const unsavedMark = (app: App, slot: string, i: number): HTMLElement | null => (app.unsaved && tickUnsaved(app.unsaved.kept, app.draft, slot, i) ? h('span', { class: 'note unsaved-mark' }, glyph('warn'), 'Not saved yet') : null);
+
 function setRows(app: App, ctx: Ctx, item: LiveItem, doing: boolean): Child[] {
   const s = item.spec!;
   const ex = exerciseOf(app.draft, item.slot);
@@ -104,7 +107,7 @@ function setRows(app: App, ctx: Ctx, item: LiveItem, doing: boolean): Child[] {
     const t = ex.sets[i];
     const change = editable ? () => ctx.openSheet({ kind: 'change', slot: item.slot, index: i }) : undefined;
     if (t && !(ask && i === n - 1)) {
-      out.push(h('div', { class: 'set done k-done' }, h('span', { class: 'dot' }, glyph('tick')), dose(s, t.load, t.reps, change, `Set ${i + 1}, done: `), h('span', { class: 'note' }, n > 1 ? `Set ${i + 1}` : 'Done')));
+      out.push(h('div', { class: 'set done k-done' }, h('span', { class: 'dot' }, glyph('tick')), dose(s, t.load, t.reps, change, `Set ${i + 1}, done: `), unsavedMark(app, item.slot, i) ?? h('span', { class: 'note' }, n > 1 ? `Set ${i + 1}` : 'Done')));
       continue;
     }
     if (t) {
@@ -133,7 +136,7 @@ function answerStep(app: App, ctx: Ctx, item: LiveItem, i: number): HTMLElement 
   const set = (patch: typeof a, redraw = false): void => ctx.setAnswer(slot, patch, redraw);
   const change = hasLoad(s) ? () => ctx.openSheet({ kind: 'change', slot, index: i }) : undefined;
   const [w] = doseParts(s, t.load, null);
-  const head = h('div', { class: 'ans-head' }, h('span', { class: 'dot' }, String(i + 1)), change ? h('button', { type: 'button', class: 'w', 'aria-label': `Weight: ${w}. Change`, onclick: change }, h('b', {}, w)) : h('span', { class: 'w' }, h('b', {}, item.name)));
+  const head = h('div', { class: 'ans-head' }, h('span', { class: 'dot' }, String(i + 1)), change ? h('button', { type: 'button', class: 'w', 'aria-label': `Weight: ${w}. Change`, onclick: change }, h('b', {}, w)) : h('span', { class: 'w' }, h('b', {}, item.name)), unsavedMark(app, slot, i));
   const body: Child[] = [head];
   const q = (text: string): HTMLElement => h('p', { class: 'q' }, text);
   const errLine = err ? h('p', { class: 'err', role: 'alert' }, glyph('warn'), err) : null;
@@ -191,7 +194,7 @@ function singleRow(app: App, ctx: Ctx, item: LiveItem, doing: boolean): Child[] 
   const err = app.errors.get(`answer|${k}`);
   return [
     h('div', { class: 'answer', 'data-answer': k },
-      h('div', { class: 'ans-head' }, h('span', { class: 'dot' }, 'T'), h('span', { class: 'w' }, h('b', {}, 'Test single'))),
+      h('div', { class: 'ans-head' }, h('span', { class: 'dot' }, 'T'), h('span', { class: 'w' }, h('b', {}, 'Test single')), unsavedMark(app, k, 0)),
       stepper({ label: 'Single', unit: 'kg', value: a.value ?? null, step: 2.5, start: s.load ?? 0, onChange: (x) => ctx.setAnswer(k, { value: x }, false), invalid: err !== undefined && a.value == null }).el,
       h('p', { class: 'q' }, 'How many reps were left?'),
       capsules('Reps left after the single', REPS_LEFT.slice(0, 4), (v) => ctx.setAnswer(k, { rir: v }, true), a.rir),

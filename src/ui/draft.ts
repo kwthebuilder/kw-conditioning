@@ -184,6 +184,13 @@ export function fellShort(spec: Spec, ex: ExerciseDraft): boolean {
   return shortSets(spec, ex).length > 0 && (ex.answer.missed ?? true);
 }
 
+/** Whether a ticked set is on screen only: the phone's copy lacks it, or has it differently. */
+export function tickUnsaved(kept: SessionDraft | null, d: SessionDraft | null, slot: string, index: number): boolean {
+  const now = exerciseOf(d, slot).sets[index];
+  const was = kept?.key === d?.key ? exerciseOf(kept, slot).sets[index] : undefined;
+  return now !== undefined && (was === undefined || was.at !== now.at || was.load !== now.load || was.reps !== now.reps);
+}
+
 /** Anything the athlete has put in that is not in the log yet, by exercise. */
 export function pendingWork(d: SessionDraft | null | undefined): { ticked: [string, number][]; changed: string[] } {
   const all = Object.entries(d?.exercises ?? {});
