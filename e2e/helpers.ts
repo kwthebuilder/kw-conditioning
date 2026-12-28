@@ -1,5 +1,6 @@
 /**
- * Shared steps for the phone-screen smoke tests. Synthetic data only:
+ * Shared steps for the phone-screen tests, in the layout of
+ * design_scheme_v1_0.md and ui_spec_v1_13.md. Synthetic data only:
  * either the initial state, or e2e/fixtures/athlete-shaped.json (a log
  * shaped like the athlete's, with invented numbers), or
  * e2e/fixtures/three-blocks.json (fourteen weeks, invented).
@@ -20,34 +21,95 @@ export async function open(page: Page, at: string, state?: string): Promise<void
     }, state);
   }
   await page.goto('/');
-  await expect(page.locator('.today-date')).toBeVisible();
+  await expect(page.locator('h1.today')).toBeVisible();
 }
 
 /** Move the clock and open the app again, as the athlete would the next day. */
 export async function reopenAt(page: Page, at: string): Promise<void> {
   await page.clock.setSystemTime(new Date(at));
   await page.reload();
-  await expect(page.locator('.today-date')).toBeVisible();
+  await expect(page.locator('h1.today')).toBeVisible();
 }
 
+/** An exercise in a record, in Edit or in Add a missed session, by its heading. */
 export function item(page: Page, name: string): Locator {
   return page.locator('.item', { has: page.getByRole('heading', { name, exact: true }) }).first();
 }
 
-/** Go to one of the three tabs (ui_spec_v1_12.md §38). */
-export async function tab(page: Page, name: 'Today' | 'History' | 'Plan'): Promise<void> {
+/** The open exercise on Today. */
+export function card(page: Page, name: string): Locator {
+  return page.locator('.live .ex', { has: page.getByRole('heading', { name, exact: true }) });
+}
+
+/** The names of what is open. */
+export const openNames = (page: Page): Promise<string[]> => page.locator('.live').getByRole('heading').allInnerTexts();
+
+/** A next-up row on Today. */
+export function row(page: Page, name: string): Locator {
+  return page.locator('.r', { has: page.locator('.name', { hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) });
+}
+
+/** Every exercise on Today in order, the open one included, without the warm-up. */
+export const exerciseNames = async (page: Page): Promise<string[]> => (await page.locator('.live h2, .r .name').allInnerTexts()).filter((t) => !t.startsWith('Warm-up'));
+
+/** The first exercise whose name starts with this, opened if it is not. */
+export async function openItem(page: Page, name: string): Promise<void> {
+  if (await page.locator('.live h2', { hasText: name }).count()) return;
+  await page.locator('.r', { has: page.locator('.name', { hasText: name }) }).first().click();
+}
+
+/** Go to one of the three tabs. */
+export async function tab(page: Page, name: 'Today' | 'History' | 'More'): Promise<void> {
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name, exact: true }).click();
 }
 
-/** A closed line of the session list, by its text. */
-export function line(page: Page, text: string): Locator {
-  return page.locator('.item.closed', { hasText: text });
+export const sheet = (page: Page, name?: string | RegExp): Locator => (name === undefined ? page.getByRole('dialog') : page.getByRole('dialog', { name }));
+
+export async function sessionSheet(page: Page): Promise<Locator> {
+  await page.getByRole('button', { name: 'Session options' }).click();
+  return sheet(page, 'Session');
 }
 
-/** The first exercise whose line has this text, opened if it is closed (one is open at a time; a superset opens as its pair). */
-export async function openItem(page: Page, text: string): Promise<void> {
-  const closed = page.locator('.item.closed.todo', { hasText: text });
-  if (await closed.count()) await closed.first().getByRole('heading').getByRole('button').click();
+/** Show the deadlift day or the front squat day, whatever is showing now. */
+export async function switchDay(page: Page, day: 1 | 2): Promise<void> {
+  const title = day === 1 ? 'Front squat day' : 'Deadlift day';
+  if ((await page.locator('h1.today').innerText()) !== title) await (await sessionSheet(page)).getByRole('button', { name: /^Switch to/ }).click();
+  await expect(page.locator('h1.today')).toHaveText(title);
+}
+
+/** The options sheet of the open exercise. */
+export async function options(page: Page, name: string): Promise<Locator> {
+  await page.getByRole('button', { name: `Options: ${name}` }).click();
+  return sheet(page, name);
+}
+
+/** Tap Done on the set being done, `n` times. */
+export async function tick(page: Page, name: string, n = 1): Promise<void> {
+  for (let i = 0; i < n; i++) await card(page, name).getByRole('button', { name: /^Done: / }).click();
+}
+
+/** Tick every set of an exercise, by the circle of its last one. */
+export async function tickAll(page: Page, name: string): Promise<void> {
+  const c = card(page, name);
+  const left = await c.locator('.set.todo .dot-btn').count();
+  if (left) await c.locator('.set.todo .dot-btn').last().click();
+  else await tick(page, name);
+}
+
+/** Set the reps of the last set, then the reps left. Main lifts also need Log it. */
+export async function answer(page: Page, name: string, o: { reps?: number; left: string; log?: boolean }): Promise<void> {
+  const c = card(page, name);
+  if (o.reps !== undefined) await c.getByLabel('Reps, last set', { exact: true }).fill(String(o.reps));
+  await c.getByRole('group', { name: 'How many reps were left?' }).getByRole('button', { name: o.left, exact: true }).click();
+  const log = c.getByRole('button', { name: 'Log it' });
+  if (o.log !== false && (await log.count())) await log.click();
+}
+
+/** Change the weight of the set being done, which holds for the ones after it. */
+export async function setWeight(page: Page, name: string, value: string): Promise<void> {
+  await card(page, name).locator('.set.now .w, .set.todo .w').first().click();
+  await sheet(page).getByLabel('Weight', { exact: true }).fill(value);
+  await sheet(page).getByRole('button', { name: 'Save' }).click();
 }
 
 export async function more(scope: Locator, label: string, times: number): Promise<void> {
@@ -72,19 +134,48 @@ export async function entries(page: Page, kind: string): Promise<Stored['log']> 
   return (await stored(page)).log.filter((e) => e.kind === kind);
 }
 
-/** Log the jump test on Today's session (Day 1). */
+export const pill = (page: Page): Locator => page.locator('.undo-pill');
+
+/** Log the jump test on Today's session (the front squat day). */
 export async function logJumpTest(page: Page, cm = '45'): Promise<void> {
-  const cmj = item(page, 'Jump test');
-  await cmj.getByLabel('Jump height, average of 3', { exact: true }).fill(cm);
-  await cmj.getByRole('button', { name: 'Log', exact: true }).click();
-  await expect(page.locator('.toast')).toContainText('Logged: Jump test');
+  await openItem(page, 'Jump test');
+  await tick(page, 'Jump test');
+  await card(page, 'Jump test').getByLabel('Jump height, average of 3', { exact: true }).fill(cm);
+  await card(page, 'Jump test').getByRole('button', { name: 'Save' }).click();
+  await expect(pill(page)).toHaveText('Undo: jump test');
 }
 
-/** Skip the first unlogged item in the open block, with no reason. */
+/** Skip an exercise from its options, with a reason or none. */
+export async function skip(page: Page, name: string, reason = 'No reason'): Promise<void> {
+  await openItem(page, name);
+  await (await options(page, name)).getByRole('button', { name: 'Skip it' }).click();
+  await sheet(page, /^Skip/).getByRole('button', { name: reason }).click();
+}
+
+/** Skip whatever exercise is open and not done, with no reason. */
 export async function skipNext(page: Page): Promise<void> {
-  const it = page.locator('.item.is-open:not(.done-item)').first();
-  await it.getByRole('button', { name: 'Skip', exact: true }).click();
-  await it.getByRole('button', { name: 'No reason' }).click();
+  const name = await page.locator('.live .ex', { has: page.locator('h2:not(.quiet-title)') }).first().getByRole('heading').innerText();
+  await skip(page, name);
+}
+
+/** Close the session from its sheet, skipping what is left. */
+export async function closeSession(page: Page): Promise<void> {
+  await (await sessionSheet(page)).getByRole('button', { name: /^Close the session/ }).click();
+  await sheet(page, /not logged yet/).getByRole('button', { name: 'Skip the rest and finish' }).click();
+  await expect(page.locator('.closing')).toBeVisible();
+}
+
+/** The finished exercise's own sheet, from the "5 done" row. */
+export async function openDone(page: Page, slot: string): Promise<Locator> {
+  await page.locator('.done-row').click();
+  await page.locator(`[data-done="${slot}"]`).click();
+  return sheet(page);
+}
+
+/** Close whatever sheet is open. */
+export async function dismiss(page: Page): Promise<void> {
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
 /** The History card for a programme week. */

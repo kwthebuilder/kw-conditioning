@@ -1134,7 +1134,12 @@ const NOT_VARIETY = new Set(['phase_test', 'cmj']);
  * Facts only; at most `max` lines.
  */
 export function differences(now: PlanSnapshot, last: RecordView, config: ProgrammeConfig, max = 4): string[] {
-  if (!last.plan) return [];
+  return allDifferences(now, last, config).lines.slice(0, max);
+}
+
+/** Every difference in words, how many exercises differ, and which are new (design_scheme_v1_0.md §8). */
+export function allDifferences(now: PlanSnapshot, last: RecordView, config: ProgrammeConfig): { lines: string[]; count: number; added: string[] } {
+  if (!last.plan) return { lines: [], count: 0, added: [] };
   const before = last.plan.items.map((i): PlanItem => {
     const l = last.rows.find((r) => r.item.slot === i.slot)?.step?.item.log;
     if (l?.kind === 'barbell') return { ...i, load: l.prescribed.load, sets: l.prescribed.sets, reps: l.prescribed.reps };
@@ -1161,7 +1166,8 @@ export function differences(now: PlanSnapshot, last: RecordView, config: Program
   if (gone.length) lines.push(`Not today: ${list(gone)}`);
   const lighter = now.items.filter((i) => !isMain(i.slot) && i.load != null && was.get(i.slot)?.load != null && i.load < was.get(i.slot)!.load!);
   if (lighter.length) lines.push(`Lighter: ${lighter.map((i, k) => `${name(i.slot, k === 0)} ${loadText(i.slot, i.load!)}`).join(', ')}`);
-  return lines.slice(0, max);
+  const count = lines.filter((l) => !/^(New|Heavier|Not today|Lighter): /.test(l)).length + added.length + heavier.length + gone.length + lighter.length;
+  return { lines, count, added: added.map((i) => i.slot) };
 }
 
 /** "Front squat day", from the plan's one main lift; empty in the taper, which has both. */

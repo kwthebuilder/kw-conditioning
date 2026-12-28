@@ -25,7 +25,9 @@ import {
   type LiftHistory,
   type SessionGroup,
 } from './model';
-import { chevron, ROW_KINDS, type App, type Ctx } from './view';
+import type { App, Ctx } from './app';
+import { chevron } from './components';
+import { ROW_KINDS } from './live';
 
 const NS = 'http://www.w3.org/2000/svg';
 function svg(tag: string, attrs: Record<string, string | number>, ...children: SVGElement[]): SVGElement {
