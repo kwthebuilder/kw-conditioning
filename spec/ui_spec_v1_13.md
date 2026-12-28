@@ -1,0 +1,56 @@
+# Interface Specification v1.13
+
+**Version 1.13 | 29 December 2026 | Supersedes v1.12.** A short delta. The look and the layout are governed by `design_scheme_v1_0.md`; where it and v1.12 or earlier describe how a screen looks, the scheme wins. What those files say the app records, and when, stands except where §42 to §48 below say otherwise. Engine spec v1.14 and config v1.15 are unchanged: no rule, load, log format, coaching word or export format changes.
+
+**v1.13 change note: interface release 4.0, phase 1 (SPEC_QUESTIONS Q68 to Q83).** Today is rebuilt. History, records, Edit, Add a missed session and More take the scheme's colours, type and controls now and its layout in phase 2.
+
+## 42. Starting a session
+
+- Before a session starts nothing is open and there is no map. One main button, **Start**, opens the first exercise. Ticking a set without it starts the session too. Changing a weight does not.
+- `session_start` is still written with the first logged entry, never before. **Changed meaning:** its `at` is when the session was started, by Start or by the first tick. Until v1.12 it was when the first item was logged. The format is the same. `session_end` minutes are counted from it, so they now include the warm-up when Start is tapped first.
+- **The warm-up** has a row, a dot and a Done button, but no log entry exists for it: its tick lives only in the draft. It counts among "5 done" while the session is live, never in the finished counts, History or the log. Passed over, it becomes a neutral dash. It never blocks finishing.
+- A session started with nothing logged keeps its own date past midnight, for up to 150 minutes. Ticks that never reached the log by then are let go, and one line says so.
+
+## 43. Ticking sets
+
+- Each set is one row. A tick is a draft kept on the phone in a storage key of its own (`acro-base-sc/draft`), outside the state, the log, the export and the backup. It survives leaving the screen and reloading. The one log entry is written when the exercise is complete.
+- An exercise that is only done or not done has one row per set too. The last tick logs it.
+- **Tapping the hollow circle of a later set ticks every set before it as well**; on a last set that needs an answer it opens the question. "Done, all sets" in the exercise's "..." sheet does the same. Undo takes the whole step back. These replace the Done button on a closed line (v1.12 §40).
+- "That was my last set" stops early. Class B, C and explosive entries record the sets really done; until v1.12 class B and C entries always held the planned number. No rule reads it.
+- A weight changed on a set holds for the sets after it. The log keeps the last set's weight, as before.
+- **An earlier set that fell short** (replaces the question about an unticked set, v1.5 §14.2). Sets are ticked in order, so none is left unticked. If the athlete lowers the reps of an earlier set on a main lift, the last set's question says "Set 1 was 2, not 3. That counts as falling short." with "Count it as done" beside it. After stopping a main lift early, the app asks "Did you do every earlier set as planned?" It never records a short set without one of those on screen.
+
+## 44. The last set
+
+- Fixed-rep sets are filled in with the planned reps. Sets taken to as many reps as you can (every class B and C slot, and the rep-outs of Block 1) start blank.
+- On accessories, tapping the reps left logs the exercise. On the two main lifts it shows what logging would do to the max, and **Log it** logs.
+- The interface's own line on a last set is "Last one. Tell me how many reps were left." It says nothing about effort. The config's effort and stop rules are always shown in full, unaltered. An item's note shows until its first tick, then in "How to do it".
+- Warm-up sets for a main lift show as words before set 1, and in the "..." sheet. They are no longer ticked.
+
+## 45. What opens next
+
+- As in v1.12: the next unfinished exercise after the one just logged. After the last one, the session comes back round to what was passed over, which is listed under "Still to do".
+- Exactly one exercise, or one pair, is open. It can no longer be closed by hand.
+- A pair takes turns by itself. A finished half stays, quiet, until the other is done. A skipped or swapped half leaves the pair.
+- After a log the page is shown from its top, map included, when the set to do is in view there; otherwise the open exercise comes to the top of the screen.
+
+## 46. Finishing
+
+- The session finishes itself when its last exercise is logged or skipped: one `session_end`, written in the same step, so one undo takes back both. There is no Finish button.
+- "Close the session" in the session's "..." sheet, or on the card of a session left open, asks about what is not logged as Finish did.
+- The closing card has the length, what was done and skipped, the backup status and **Back up now**. Beside it: "What changed" (with next time's weights), "How long were you there?" (v1.5 §24), and the next session, undated.
+- The length shown is the athlete's own figure, else the clock's when it holds one, else none.
+
+## 47. The end of a session left open
+
+`session_end` leaves out its optional `minutes` when the session has been open for more than 150 minutes or was carried on from another day. `at` is still the moment it was closed. This replaces "The log and the export keep the clock as before" in v1.12 §40.
+
+## 48. Undo, the rest clock, the backup and More
+
+- **Undo** is a pill that floats above the tab bar for 6 seconds. It may lie over the page, but the app scrolls so that it never covers the set being done. After that it stays in the session's "..." sheet until the next change. One step only; it does not survive a reload.
+- **The rest clock** shows no target. The athlete's own reminder per exercise ("Buzz after a rest": off, 1:30, 2:00, 3:00) is in the exercise's "..." sheet and works as before.
+- **The backup status** leaves Today. Before a session starts, one line speaks of it only when an automatic backup is set up and failing.
+- **Plan is now More**, with the same content.
+
+### Tests
+Unit: `tests/draft.test.ts`, `tests/tokens.test.ts`. Phone screen: `e2e/release40.e2e.ts`; the earlier files take the new steps.
