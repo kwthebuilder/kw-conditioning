@@ -21,18 +21,18 @@ const weight = (s: Locator): Locator => s.getByLabel('Weight', { exact: true });
 const save = (s: Locator): Promise<void> => s.getByRole('button', { name: 'Save' }).click();
 
 /** Make the phone refuse to save the state, or let it again. Everything else still saves. */
-const refuse = (page: Page, on: boolean): Promise<void> =>
-  page.evaluate((off) => {
+const refuse = (page: Page, on: boolean, what = 'state'): Promise<void> =>
+  page.evaluate(([off, name]) => {
     const w = window as unknown as { realSet?: Storage['setItem'] };
     w.realSet ??= Storage.prototype.setItem;
     const real = w.realSet;
     Storage.prototype.setItem = off
       ? function (this: Storage, k: string, v: string) {
-          if (k === 'acro-base-sc/state') throw new DOMException('full', 'QuotaExceededError');
+          if (k === `acro-base-sc/${name}`) throw new DOMException('full', 'QuotaExceededError');
           real.call(this, k, v);
         }
       : real;
-  }, on);
+  }, [on, what] as const);
 
 test.describe('on the front squat day of week 16', () => {
   test.beforeEach(async ({ page }) => open(page, MON, THREE_BLOCKS));
@@ -200,6 +200,51 @@ test.describe('on the front squat day of week 16', () => {
     await said.getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect((await today(page)).map((l) => l.kind)).toEqual(['session_start', 'barbell']);
+  });
+
+  test('4: ticks the phone will not keep are told of once, marked, and all saved when it can again', async ({ page }) => {
+    const said = sheet(page, 'Not saved');
+    const kept = async (): Promise<number> => page.evaluate(() => JSON.parse(localStorage.getItem('acro-base-sc/draft') ?? 'null')?.exercises?.pull_up?.sets.length ?? 0);
+    const PU = 'Weighted pull-up'; // three sets
+    const marks = card(page, PU).getByText('Not saved yet');
+    await openItem(page, PU);
+    await tick(page, PU);
+    expect(await kept()).toBe(1);
+    await refuse(page, true, 'draft');
+    await card(page, PU).getByRole('button', { name: /^Tick set 2/ }).click();
+    await expect(said).toContainText('still on the screen');
+    await expect(said).toContainText('Free some space');
+    await said.getByRole('button', { name: 'Try again' }).click();
+    await expect(said).toBeVisible();
+    await dismiss(page);
+    // Set 1 was saved before the trouble; set 2 is not.
+    await expect(card(page, PU).locator('.set.done')).toHaveCount(2);
+    await expect(marks).toHaveCount(1);
+    // The next tap is not met with the message again.
+    await card(page, PU).getByRole('button', { name: /^Tick set 3/ }).click();
+    await expect(card(page, PU).locator('.answer')).toBeVisible();
+    await expect(said).toHaveCount(0);
+    await expect(marks).toHaveCount(2);
+    await page.locator('.unsaved').getByRole('button', { name: 'Try again' }).click();
+    await expect(said).toBeVisible();
+    await dismiss(page);
+    // Saving works again: everything pending goes in by itself.
+    await refuse(page, false);
+    await page.clock.runFor(1500);
+    expect(await kept()).toBe(3);
+    await expect(marks).toHaveCount(0);
+    await expect(page.locator('.unsaved')).toHaveCount(0);
+    await page.reload();
+    await expect(card(page, PU).locator('.answer')).toBeVisible();
+    // A new failure is told of again, also for a number typed in the question; its Try again saves.
+    await refuse(page, true, 'draft');
+    await card(page, PU).getByLabel('Reps, last set', { exact: true }).fill('6');
+    await expect(said).toBeVisible();
+    await refuse(page, false);
+    await said.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.reload();
+    await expect(card(page, PU).getByLabel('Reps, last set', { exact: true })).toHaveValue('6');
   });
 
   test('4: an import that cannot be saved leaves the phone as it was', async ({ page }) => {
