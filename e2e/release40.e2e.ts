@@ -195,7 +195,7 @@ test('the circle of a later set ticks the ones before it, as one step to undo', 
   const sq = card(page, 'Spanish squat hold');
   await sq.getByRole('button', { name: 'Tick set 3 and the ones before it: Spanish squat hold' }).click();
   await expect(sq.locator('.set.done')).toHaveCount(3);
-  await expect(pill(page)).toHaveText('Undo: spanish squat hold sets 1 to 3');
+  await expect(pill(page)).toHaveText('Undo: Spanish squat hold sets 1 to 3');
   await pill(page).click();
   await expect(sq.locator('.set.done')).toHaveCount(0);
   await openItem(page, 'Front squat');

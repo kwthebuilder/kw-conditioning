@@ -148,15 +148,49 @@ export function endEarly(spec: Spec, ex: ExerciseDraft): ExerciseDraft {
   return { ...ex, early: true, answer: { ...ex.answer, ...(spec.type === 'barbell' && !openEnded(spec) ? { reps: last.reps } : {}) } };
 }
 
-/** Change a set: a done one alone, or a set to come (its weight then holds for the ones after it). */
+/**
+ * Change a set: a done one alone, or a set to come, whose weight then holds
+ * for every set after it. What is given is what the set holds afterwards,
+ * whatever it held before. An answer about the earlier sets goes when one of
+ * them changes: it was about something else (ui_spec_v1_13.md §54).
+ */
 export function changeSet(spec: Spec, ex: ExerciseDraft, index: number, v: { load?: number; reps?: number }): ExerciseDraft {
   if (index < ex.sets.length) {
+    const was = ex.sets[index]!;
     const sets = ex.sets.map((s, i) => (i === index ? { ...s, ...(v.load !== undefined ? { load: v.load } : {}), ...(v.reps !== undefined ? { reps: v.reps } : {}) } : s));
-    const last = index === ex.sets.length - 1 && answering(spec, ex);
-    return { ...ex, sets, ...(last && v.reps !== undefined ? { answer: { ...ex.answer, reps: v.reps } } : {}) };
+    const answer = { ...ex.answer };
+    if (index === ex.sets.length - 1) {
+      if (answering(spec, ex) && v.reps !== undefined) answer.reps = v.reps;
+    } else if (v.reps !== undefined && v.reps !== was.reps) delete answer.missed;
+    return { ...ex, sets, answer };
   }
-  const old = ex.plan[String(index)] ?? {};
-  return { ...ex, plan: { ...ex.plan, [String(index)]: { ...old, ...v } } };
+  const plan = { ...ex.plan };
+  // A new weight takes the place of any chosen earlier for the sets after it.
+  if (v.load !== undefined && v.load !== loadAt(spec, ex, index)) {
+    for (const [k, p] of Object.entries(plan)) {
+      if (Number(k) <= index || p.load === undefined) continue;
+      const { load: _gone, ...rest } = p;
+      void _gone;
+      plan[k] = rest;
+    }
+  }
+  plan[String(index)] = { ...plan[String(index)], ...v };
+  return { ...ex, plan };
+}
+
+/** What the log will say about the earlier sets of a main lift: from the sets as they stand, and the athlete's answer only while it still applies. */
+export function fellShort(spec: Spec, ex: ExerciseDraft): boolean {
+  if (ex.early) return ex.answer.missed ?? false;
+  return shortSets(spec, ex).length > 0 && (ex.answer.missed ?? true);
+}
+
+/** Anything the athlete has put in that is not in the log yet, by exercise. */
+export function pendingWork(d: SessionDraft | null | undefined): { ticked: [string, number][]; changed: string[] } {
+  const all = Object.entries(d?.exercises ?? {});
+  return {
+    ticked: all.filter(([, e]) => e.sets.length > 0).map(([k, e]) => [k, e.sets.length]),
+    changed: all.filter(([, e]) => e.sets.length === 0 && (Object.values(e.plan).some((p) => p.load !== undefined || p.reps !== undefined) || Object.values(e.answer).some((x) => x != null))).map(([k]) => k),
+  };
 }
 
 /** Earlier sets with fewer reps than planned, as [set number, reps done]. Main lifts only: it is what `missed` means. */
@@ -202,7 +236,7 @@ export function buildLog(spec: Spec, ex: ExerciseDraft): Built {
         mode: spec.mode ?? 'wave',
         prescribed: { load: last.load, reps: spec.reps ?? a.reps, sets },
         last_set: { load: last.load, reps: a.reps, rir: a.rir },
-        missed: a.missed ?? shortSets(spec, ex).length > 0,
+        missed: fellShort(spec, ex),
       };
       if (spec.position !== undefined) log.position = spec.position;
       if (last.load !== planned) log.override = { from: planned };

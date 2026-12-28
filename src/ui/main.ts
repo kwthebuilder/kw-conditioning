@@ -8,12 +8,12 @@ import { INITIAL_STATE, PROGRAMME_CONFIG } from '../config/load';
 import type { IsoDate, LiftId, State } from '../config/types';
 import { amend, AmendError, defaultDay, isCarrySlot, planSnapshot, prescribe, programmeWeek, roundLoad, sameTarget, slotOfLog, update } from '../engine';
 import type { AnyLog, BarbellOutcome, CorrectionAction, CorrectionLog, ReplayStep, SessionDay, SessionResult } from '../engine';
-import type { AddView, App, Ctx, Draft, Editing, FinishView, LiveView, Screen, TodayState } from './app';
+import type { AddView, App, Ctx, Draft, Editing, FinishView, FormValues, LiveView, Screen, TodayState } from './app';
 import { exportMarkdown, importMarkdown, localStorageStore, memoryStore, type Store } from '../storage';
 import { checkRepo, pullLatest, pushExport, SyncError, type SyncSettings } from '../storage/sync';
 import { browserDeps, lastBackup, loadSettings, pending, saveSettings, whenText } from './backup';
 import {
-  allTicked, buildLog, changeSet, endEarly, exerciseOf, hasLoad, loadAt, needsAnswer, newDraft, parseDraft, singleKey, tickedCount, tickTo, totalSets, withExercise, withoutExercise,
+  allTicked, buildLog, changeSet, endEarly, exerciseOf, hasLoad, loadAt, needsAnswer, newDraft, parseDraft, pendingWork, singleKey, tickedCount, tickTo, totalSets, withExercise, withoutExercise,
   type Answer, type SessionDraft,
 } from './draft';
 import { glyph } from './components';
@@ -34,6 +34,7 @@ import {
   LONGEST_CLOCK_MIN,
   lastSessionOfDay,
   loadRange,
+  midName,
   minutesSince,
   openSession,
   outcomeLine,
@@ -280,11 +281,30 @@ function tidyDraft(): void {
 // state changes
 // ---------------------------------------------------------------------
 
-function setState(next: State): void {
+/**
+ * Every change to the state goes through here. It is saved first: if the
+ * phone refuses, the state on screen stays the stored one, the athlete is
+ * told, and trying again starts from the same place, so nothing can be
+ * logged twice (ui_spec_v1_13.md §54). Callers go on only when it says true.
+ */
+function setState(next: State, retry: () => void): boolean {
+  if (!trySave(next)) {
+    app.sheet = { kind: 'unsaved', retry };
+    render();
+    return false;
+  }
   app.state = next;
-  store.save(next);
   app.banner = null;
   requestBackup();
+  return true;
+}
+function trySave(next: State): boolean {
+  try {
+    store.save(next);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -295,7 +315,11 @@ function setState(next: State): void {
 function ensureBox(): void {
   if (app.state.depth_jump.height_cm === BOX_CM) return;
   try {
-    setState(update(app.state, { kind: 'depth_jump_height', date: app.today, height_cm: BOX_CM }, cfg).state);
+    const next = update(app.state, { kind: 'depth_jump_height', date: app.today, height_cm: BOX_CM }, cfg).state;
+    // The app put this in, not the athlete: a phone that will not save is told of at the first thing they log.
+    if (!trySave(next)) return;
+    app.state = next;
+    requestBackup();
   } catch {
     /* a state the engine refuses is shown as it is; the box text falls back to none */
   }
@@ -316,8 +340,10 @@ function hidePill(): void {
 const canUndo = (): boolean => app.undo !== null && app.undo.state === app.state;
 
 /** Offers one step back: a pill for 6 seconds, then in the session sheet for as long as nothing else has changed. */
-function offerUndo(label: string, run: () => void): void {
+function offerUndo(label: string, run: () => boolean): void {
   app.undo = { label, run, state: app.state };
+  // The finished screen shows its "..." only while the sheet behind it has something in it.
+  if (app.screen.kind === 'today' && !document.querySelector('[aria-label="Session options"]')) render();
   hidePill();
   const b = document.createElement('button');
   b.type = 'button';
@@ -336,16 +362,19 @@ function undo(): void {
   const u = app.undo;
   app.undo = null;
   app.sheet = null;
-  if (u && u.state === app.state) u.run();
+  if (u && u.state === app.state && !u.run()) {
+    app.undo = u;
+    return;
+  }
   render();
 }
 
 /** Everything one tap on Today can move, so one undo puts all of it back. */
-function snapshot(): () => void {
+function snapshot(): () => boolean {
   const { state, draft, focus, day, startToday, carry, closing } = app;
   const today = app.today;
   return () => {
-    if (app.state !== state) setState(state);
+    if (app.state !== state && !setState(state, undo)) return false;
     setDraft(draft);
     app.focus = focus;
     app.startToday = startToday;
@@ -355,6 +384,7 @@ function snapshot(): () => void {
     if (day === undefined) delete app.day;
     else app.day = day;
     rememberDay(today, day);
+    return true;
   };
 }
 const lower = (t: string): string => t.charAt(0).toLowerCase() + t.slice(1);
@@ -383,6 +413,13 @@ function logLive(logs: AnyLog[], label: string, back = snapshot()): boolean {
     render();
     return false;
   }
+  if (!trySave(s)) {
+    // Back to before the tap, so the same tap can be made again.
+    back();
+    app.sheet = { kind: 'unsaved', retry: () => void logLive(logs, label, back) };
+    render();
+    return false;
+  }
   closeForms();
   let next = draft;
   for (const l of logs) {
@@ -398,7 +435,9 @@ function logLive(logs: AnyLog[], label: string, back = snapshot()): boolean {
     delete app.day;
     rememberDay(app.today, undefined);
   }
-  setState(s);
+  app.state = s;
+  app.banner = null;
+  requestBackup();
   const g = sessions().find((x) => sessionKey(x.date, x) === live.key);
   if (g?.end) finished(g);
   else {
@@ -458,9 +497,14 @@ function showNext(): void {
   if (app.screen.kind !== 'today') return;
   window.scrollTo({ top: 0 });
   const now = document.querySelector('.live .answer, .live .set.now');
-  if (now && now.getBoundingClientRect().bottom > window.innerHeight - 150) document.querySelector('.live')!.scrollIntoView({ block: 'start' });
+  if (now && now.getBoundingClientRect().bottom > window.innerHeight - KEPT_CLEAR) {
+    document.querySelector('.live')!.scrollIntoView({ block: 'start' });
+    showDoing();
+  }
 }
-/** After a tick only as much scrolling as it takes to see the next set. */
+/** The bottom of the screen is the tab bar's and the undo pill's: index.html keeps the same height as --kept. */
+const KEPT_CLEAR = 150;
+/** After a tick only as much scrolling as it takes to see the next set, clear of the undo pill. */
 function showDoing(): void {
   document.querySelector('.live .answer, .live .set.now')?.scrollIntoView({ block: 'nearest' });
 }
@@ -504,7 +548,7 @@ function tickSets(slot: string, index: number): void {
   if (n < from) return;
   const all = totalSets(spec, next);
   const which = all === 1 ? '' : n > from ? ` sets ${from} to ${n}` : ` set ${n}`;
-  const label = `${lower(item.name)}${which}`;
+  const label = `${item.name}${which}`;
   setDraft(rested(withExercise(draft, slot, next), slot, at));
   app.focus = { key: live.key, open: slot };
   app.errors.delete(`answer|${slot}`);
@@ -528,7 +572,7 @@ function tickSets(slot: string, index: number): void {
 /** The set to tick up to once a first weight has been chosen. */
 let pendingTick: number | null = null;
 
-function changeDraftSet(slot: string, index: number, v: { load?: number | null; reps?: number | null }, tick: boolean): void {
+function changeDraftSet(slot: string, index: number, v: FormValues, tick: boolean): void {
   const now = itemNow(slot);
   const spec = now?.item.spec;
   if (!now || !spec) return;
@@ -536,20 +580,22 @@ function changeDraftSet(slot: string, index: number, v: { load?: number | null; 
   const range = loadRange(slot, cfg);
   if (v.load == null) app.errors.set(fk, 'Enter the weight.');
   else if (range && (v.load < range[0] || v.load > range[1])) app.errors.set(fk, rangeText(range));
+  else if (v.ownReps && v.reps == null) app.errors.set(fk, 'Enter the reps.');
   else {
     // Changing a weight before Start is not starting: it waits with the screen.
     const draft = draftFor(now.live, false);
     const ex = exerciseOf(draft, slot);
-    const was = index < ex.sets.length ? ex.sets[index]! : { load: loadAt(spec, ex, index), reps: ex.plan[String(index)]?.reps ?? spec.reps ?? null };
-    const patch = { ...(v.load !== was.load ? { load: v.load } : {}), ...(v.reps != null && v.reps !== was.reps ? { reps: v.reps } : {}) };
     app.errors.delete(fk);
-    app.forms.delete(fk);
     const back = snapshot();
     app.sheet = null;
-    if (Object.keys(patch).length) {
-      const next = withExercise(draft, slot, changeSet(spec, ex, index, patch));
-      setDraft(next);
-      if (!tick) offerUndo(`${lower(now.item.name)} set ${index + 1} change`, back);
+    // What was in the sheet is what the draft holds. Reps nobody typed are the plan's, which the draft has already.
+    const changed = changeSet(spec, ex, index, { load: v.load, ...(v.ownReps && v.reps != null ? { reps: v.reps } : {}) });
+    setDraft(withExercise(draft, slot, changed));
+    if (!tick && JSON.stringify(changed) !== JSON.stringify(ex)) {
+      app.focus = { key: now.live.key, open: slot };
+      render();
+      showDoing();
+      return offerUndo(`${now.item.name} set ${index + 1} change`, back);
     }
     app.focus = { key: now.live.key, open: slot };
     if (tick) return tickSets(slot, pendingTick ?? index);
@@ -563,7 +609,10 @@ function setAnswer(slot: string, patch: Answer, redraw: boolean): void {
   const ex = exerciseOf(d, slot);
   setDraft(withExercise(d, slot, { answer: { ...ex.answer, ...patch } }));
   app.errors.delete(`answer|${slot}`);
-  if (redraw) render();
+  if (redraw) {
+    render();
+    showDoing();
+  } else queueMicrotask(() => { if (dock.childElementCount) showDoing(); }); // the words under the numbers may have grown towards the pill
 }
 
 /** Write the exercise from its draft. */
@@ -587,7 +636,7 @@ function logIt(slot: string, patch: Answer = {}, zeroOk = false): void {
     render();
     return;
   }
-  logLive([b.log], lower(now.item.name), back);
+  logLive([b.log], now.item.name, back);
 }
 
 /** What the entry being answered would do to the max, or null while it is not complete. */
@@ -645,18 +694,19 @@ function saveCorrection(note: string): void {
   const editing = app.edit;
   try {
     const r = amend(BASE, app.state, correction, cfg);
+    if (!setState(r.state, () => saveCorrection(note))) return;
     pendingCorrection = null;
     app.sheet = null;
     app.edit = null;
     closeForms();
-    setState(r.state);
     // Back to the record after an edit; to History when the session was removed (render finds it gone) or a missed one was added.
     if (editing?.kind === 'add') app.screen = { kind: 'history' };
     render();
     if (prevScreen.kind !== 'today') window.scrollTo({ top: 0 });
     offerUndo('the change', () => {
-      setState(prev);
+      if (!setState(prev, undo)) return false;
       app.screen = prevScreen;
+      return true;
     });
   } catch (e) {
     app.sheet = { kind: 'preview', changes: [], effects: [], error: e instanceof Error ? e.message : String(e) };
@@ -744,7 +794,6 @@ function closeSheet(): void {
   if (s?.kind === 'ask') return s.answer(false);
   pendingCorrection = null;
   if (s) {
-    if ('slot' in s) for (const k of [...app.forms.keys()]) if (k.endsWith(`|${s.slot}`) && k.startsWith('correct|')) app.forms.delete(k);
     app.errors.clear();
     app.sheet = null;
     return render();
@@ -779,8 +828,25 @@ function goTo(screen: Screen): void {
   window.scrollTo({ top: 0 });
 }
 
+/** What a sheet is about. The 0 reps question belongs to the correction it came from. */
+function sheetKey(s: App['sheet']): string {
+  if (!s) return '';
+  const about = s as { slot?: string; index?: number; to?: string; lift?: string; date?: string; id?: string };
+  return [s.kind === 'zero' ? 'correct' : s.kind, about.slot, about.index, about.to, about.lift, about.date, about.id].join('|');
+}
+let formsOf = '';
+/** What is typed in a sheet never outlives it: every sheet opens on what the draft or the log holds (ui_spec_v1_13.md §54). */
+function dropWorkingValues(): void {
+  const key = sheetKey(app.sheet);
+  if (key === formsOf) return;
+  formsOf = key;
+  app.forms.clear();
+  app.restReason = undefined;
+}
+
 function render(): void {
   tidyDraft();
+  dropWorkingValues();
   const h = history();
   const groups = sessions();
   const { todayState, live } = computeLive();
@@ -822,7 +888,7 @@ function render(): void {
     leftOpen: (g) => (isOpen(g, app.today) ? 'Still open' : g.start && !g.end ? 'Left open' : ''),
     held: (slot) => { const from = cfg.slots[slot]?.hold_from_week; return from !== undefined && programmeWeek(cfg, app.today) >= from; },
     dayFacts: dayFacts(),
-    eyebrow: (d) => { const c = contextFor(cfg, d); return `${prettyDate(d)}${c.week >= 1 ? ` · Week ${c.week} of ${c.total}` : ''}`; },
+    eyebrow: (d) => { const c = contextFor(cfg, d); return `${prettyDate(d)}${c.week >= 1 && c.week <= c.total ? ` · Week ${c.week} of ${c.total}` : ''}`; },
     now: () => Date.now(),
     ...(record ? { record } : {}),
     ...(add ? { add } : {}),
@@ -836,7 +902,7 @@ function render(): void {
     rerender: render,
     setDay: (day) => {
       const back = snapshot();
-      const had = tickedCount(app.draft);
+      const { ticked, changed } = pendingWork(app.draft);
       const d = app.draft;
       app.day = day;
       rememberDay(app.today, day);
@@ -845,7 +911,7 @@ function render(): void {
       if (d && d.key === live.key) setDraft(d.begunAt === undefined ? null : { v: 1, key: d.key, date: d.date, day, begunAt: d.begunAt, ...(d.warmup ? { warmup: d.warmup } : {}), exercises: {} });
       app.sheet = null;
       render();
-      if (had) offerUndo('switching day', back);
+      if (ticked.length || changed.length) offerUndo('switching day', back);
     },
     openSheet: (sheet) => {
       if (sheet.kind !== app.sheet?.kind) app.errors.clear();
@@ -879,7 +945,7 @@ function render(): void {
       app.focus = { key: live.key, open: slot };
       render();
       showDoing();
-      offerUndo(`${lower(displayName(slot, cfg))} test single`, back);
+      offerUndo(`${displayName(slot, cfg)} test single`, back);
     },
     logSingle: (slot) => {
       const k = singleKey(slot);
@@ -890,7 +956,7 @@ function render(): void {
         showDoing();
         return;
       }
-      logLive([{ kind: 'single', lift: slot as LiftId, date: live.date, load: a.value, rir: a.rir }], `${lower(displayName(slot, cfg))} test single`);
+      logLive([{ kind: 'single', lift: slot as LiftId, date: live.date, load: a.value, rir: a.rir }], `${displayName(slot, cfg)} test single`);
     },
     skipSingle: (slot) => void logLive([{ kind: 'single_skipped', date: live.date, lift: slot as LiftId }], 'skipping the test single'),
     setAnswer,
@@ -904,7 +970,7 @@ function render(): void {
       app.focus = { key: live.key, open: slot };
       app.sheet = null;
       const b = needsAnswer(spec) ? undefined : buildLog(spec, next);
-      if (b?.ok) return void logLive([b.log], lower(displayName(slot, cfg)), back);
+      if (b?.ok) return void logLive([b.log], displayName(slot, cfg), back);
       render();
       showDoing();
       offerUndo('stopping there', back);
@@ -918,8 +984,8 @@ function render(): void {
     },
     logIt,
     previewAnswer,
-    skip: (slot, reason) => void logLive([{ kind: 'skip', slot, date: live.date, ...(reason ? { reason } : {}) }], `skipping ${lower(slot === 'cmj' ? 'Jump test' : displayName(slot, cfg))}`),
-    swap: (log) => void logLive([log], `${lower(displayName((log as { slot: string }).slot, cfg))} swap`),
+    skip: (slot, reason) => void logLive([{ kind: 'skip', slot, date: live.date, ...(reason ? { reason } : {}) }], `skipping ${midName(slot === 'cmj' ? 'Jump test' : displayName(slot, cfg))}`),
+    swap: (log) => void logLive([log], `${displayName((log as { slot: string }).slot, cfg)} swap`),
     dropForTime: (slots) => {
       if (slots.length) logLive(slots.map((slot): AnyLog => ({ kind: 'skip', slot, date: live.date, reason: 'time' })), slots.length === 1 ? 'dropping 1' : `dropping ${slots.length}`);
     },
@@ -1087,7 +1153,7 @@ function render(): void {
       if (!done) return;
       const back = snapshot();
       try {
-        setState(update(app.state, { kind: 'session_length', date: done.date, day: done.day ?? 1, minutes }, cfg).state);
+        if (!setState(update(app.state, { kind: 'session_length', date: done.date, day: done.day ?? 1, minutes }, cfg).state, () => ctx.saveLength(minutes))) return;
       } catch (e) {
         app.banner = `Not logged: ${errorText(e)}`;
       }
@@ -1108,27 +1174,27 @@ function render(): void {
         render();
         return;
       }
-      app.restReason = undefined;
-      setState(s);
-      finishSession(findSession(g.id) ?? g, back);
+      finishSession(g, back, s);
     },
     doneFromSheet: (slot) => {
       const g = app.sheet?.kind === 'close' ? findSession(app.sheet.id) : undefined;
       if (!g) return;
       const back = snapshot();
+      let s: State;
       try {
-        setState(update(app.state, { kind: 'fixed', slot, date: g.date, done: true }, cfg).state);
+        s = update(app.state, { kind: 'fixed', slot, date: g.date, done: true }, cfg).state;
       } catch (e) {
         app.banner = `Not logged: ${errorText(e)}`;
         app.sheet = null;
         render();
         return;
       }
+      const again = cachedFor(s).sessions.find((x) => x.id === g.id);
+      if (again && !recordIn(s, again).rows.some((x) => x.status === 'not_logged')) return finishSession(g, back, s);
+      if (!setState(s, () => { app.sheet = { kind: 'close', id: g.id }; ctx.doneFromSheet(slot); })) return;
       if (app.draft) setDraft(withoutExercise(app.draft, slot));
-      const again = findSession(g.id);
-      if (again && !recordOfGroup(again).rows.some((x) => x.status === 'not_logged')) return finishSession(again, back);
       render();
-      offerUndo(lower(displayName(slot, cfg)), back);
+      offerUndo(displayName(slot, cfg), back);
     },
     backToSession: (slot) => {
       const g = app.sheet?.kind === 'close' ? findSession(app.sheet.id) : undefined;
@@ -1136,7 +1202,10 @@ function render(): void {
       // The session left open becomes live again (Carry on).
       if (g && g.date < app.today) setCarry(g);
       app.screen = { kind: 'today' };
-      app.focus = { key: computeLive().live.key, open: slot };
+      const { live: now } = computeLive();
+      app.focus = { key: now.key, open: slot };
+      // In a pair, the one asked for takes the next turn.
+      if (itemsOf(now).find((i) => i.slot === slot)?.pair) setDraft({ ...draftFor(now, false), lead: slot });
       render();
       showNext();
     },
@@ -1151,7 +1220,7 @@ function render(): void {
     saveSessionCheck: (forDate, above, scores) => {
       const prev = app.state;
       try {
-        setState(update(app.state, { kind: 'tissue_check', date: forDate, for_date: forDate, above_3: above, scores: scores ?? {} }, cfg).state);
+        if (!setState(update(app.state, { kind: 'tissue_check', date: forDate, for_date: forDate, above_3: above, scores: scores ?? {} }, cfg).state, () => ctx.saveSessionCheck(forDate, above, scores))) return;
       } catch (e) {
         app.banner = `Not saved: ${e instanceof Error ? e.message : String(e)}`;
         render();
@@ -1159,7 +1228,7 @@ function render(): void {
       }
       app.sheet = null;
       render();
-      offerUndo('tendon check', () => setState(prev));
+      offerUndo('tendon check', () => setState(prev, undo));
     },
     openTm: (lift) => {
       app.sheet = { kind: 'tm', lift };
@@ -1169,10 +1238,10 @@ function render(): void {
       const prev = app.state;
       try {
         const s = update(app.state, { kind: 'tm_override', date: app.today, lift, tm, ...(note ? { note } : {}) }, cfg).state;
+        if (!setState(s, () => ctx.saveTm(lift, tm, note))) return;
         app.sheet = null;
-        setState(s);
         render();
-        offerUndo(`${lower(displayName(lift, cfg))} estimated max`, () => setState(prev));
+        offerUndo(`${displayName(lift, cfg)} estimated max`, () => setState(prev, undo));
       } catch (e) {
         app.banner = `Not saved: ${e instanceof Error ? e.message : String(e)}`;
         render();
@@ -1235,7 +1304,7 @@ function render(): void {
         if (r?.ok && r.state.log.length > here) {
           const there = r.state.log.length;
           if (await ask('Restore the backup?', `GitHub already has a backup with ${there} log entries; this phone has ${here}. Restore the backup onto this phone?`, 'Restore it', 'Do not restore')) {
-            replaceState(r.state, false);
+            if (!replaceState(r.state, false)) return setBackupStatus('Nothing was changed on GitHub or on this phone.');
             saveSettings(settings);
             app.backup.settings = settings;
             backupError = null;
@@ -1282,9 +1351,10 @@ function render(): void {
         if (!r.ok) {
           app.sheet = { kind: 'said', title: 'Nothing was changed', text: `Restore refused, nothing changed: ${r.reason}.` };
         } else if (await ask('Replace what is on this phone?', `The backup on GitHub has ${r.state.log.length} log entries. It takes the place of everything here.`, 'Replace it')) {
-          replaceState(r.state, false);
-          pending.set(false);
-          lastBackup.set(new Date().toISOString());
+          if (replaceState(r.state, false)) {
+            pending.set(false);
+            lastBackup.set(new Date().toISOString());
+          }
         }
         render();
         refreshBackupStatus();
@@ -1336,8 +1406,8 @@ function compared(live: LiveView): { date: IsoDate; lines: string[]; count: numb
 }
 
 /** "Front squat day", or "Day 1" when the plan has no single main lift. */
-function dayTitle(day: SessionDay): string {
-  const s = prescribe(app.state, cfg, app.today, day);
+function dayTitle(day: SessionDay, date: IsoDate = app.today): string {
+  const s = prescribe(app.state, cfg, date, day);
   return (s.kind === 'session' && dayName(planSnapshot(s, cfg), cfg)) || `Day ${day}`;
 }
 
@@ -1408,7 +1478,9 @@ function finishView(g: SessionGroup): FinishView {
     moved = [];
   }
   const next = (['front_squat', 'deadlift'] as const).map((lift) => `${displayName(lift, cfg)}: ${planLiftText(app.state, lift, cfg, nextDateFor(lift, g.day))}`);
-  const v: FinishView = { unrecorded, finished: g.end !== undefined, moved, next };
+  const mine = app.draft?.key === sessionKey(g.date, g) ? pendingWork(app.draft).ticked : [];
+  const ticked = mine.map(([k, sets]) => ({ slot: k.replace('single:', ''), name: `${displayName(k.replace('single:', ''), cfg).split(',')[0]}${k.startsWith('single:') ? ' test single' : ''}`, sets })).filter((t) => unrecorded.some((u) => u.slot === t.slot));
+  const v: FinishView = { unrecorded, finished: g.end !== undefined, moved, next, ticked };
   if (minutes !== undefined) v.minutes = minutes;
   const length = [...g.steps].reverse().find((s) => s.item.log.kind === 'session_length')?.item.log;
   if (length && length.kind === 'session_length') v.length = length.minutes;
@@ -1426,10 +1498,11 @@ function askToFinish(g: SessionGroup): void {
 }
 
 /** One session_end per session; then the closing card, which asks for a copy (CLAUDE.md rule 7). */
-function finishSession(g: SessionGroup, back: () => void): void {
+function finishSession(g: SessionGroup, back: () => boolean, from: State = app.state): void {
   if (!g.end) {
     try {
-      setState(update(app.state, endEntry(g), cfg).state);
+      // What was skipped and the end are saved in one step, or not at all.
+      if (!setState(update(from, endEntry(g), cfg).state, () => finishSession(g, back, from))) return;
     } catch (e) {
       app.banner = `Not logged: ${errorText(e)}`;
       app.sheet = null;
@@ -1511,9 +1584,13 @@ async function syncWakeLock(): Promise<void> {
 }
 
 /** A whole new state from a file or the backup: reset everything on screen. */
-function replaceState(s: State, backup = true): void {
+function replaceState(s: State, backup = true): boolean {
+  if (!trySave(s)) {
+    app.sheet = { kind: 'unsaved', retry: () => { if (replaceState(s, backup)) render(); } };
+    render();
+    return false;
+  }
   app.state = s;
-  store.save(s);
   app.banner = null;
   app.screen = { kind: 'today' };
   app.focus = null;
@@ -1528,6 +1605,7 @@ function replaceState(s: State, backup = true): void {
   app.startToday = false;
   setCarry(null);
   if (backup) requestBackup();
+  return true;
 }
 
 // ---------------------------------------------------------------------

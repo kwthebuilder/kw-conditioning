@@ -21,7 +21,7 @@ test('live session: reps left required, 0 reps asks, skip, undo, finish once', a
   await fs.getByRole('button', { name: 'Log it' }).click();
   await expect(fs.getByText('Choose how many reps were left.')).toBeVisible();
   await answer(page, 'Front squat', { left: '2' });
-  await expect(pill(page)).toHaveText('Undo: front squat');
+  await expect(pill(page)).toHaveText('Undo: Front squat');
   await expect(page.locator('.done-row')).toContainText('1 done');
   // A logged exercise folds into the done row, and reads there as what was lifted.
   await page.locator('.done-row').click();
@@ -30,7 +30,7 @@ test('live session: reps left required, 0 reps asks, skip, undo, finish once', a
 
   // Undo, still offered in the session sheet, restores the question.
   await page.getByRole('button', { name: 'Session options' }).click();
-  await sheet(page, 'Session').getByRole('button', { name: 'Undo: front squat' }).click();
+  await sheet(page, 'Session').getByRole('button', { name: 'Undo: Front squat' }).click();
   await expect(card(page, 'Front squat').getByRole('button', { name: 'Log it' })).toBeVisible();
   expect(await entries(page, 'barbell')).toHaveLength(0);
 

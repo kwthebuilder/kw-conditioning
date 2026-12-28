@@ -102,6 +102,9 @@ export const DISPLAY_NAMES: Record<string, string> = {
   deadlift: 'Deadlift',
 };
 
+/** A name in the middle of a sentence: lower case, except a word that always has its capital. */
+export const midName = (name: string): string => (/^(Romanian|Spanish|Nordic|Bulgarian|Pallof)\b/.test(name) ? name : name.charAt(0).toLowerCase() + name.slice(1));
+
 export function displayName(slot: string, config: ProgrammeConfig): string {
   return DISPLAY_NAMES[slot] ?? config.slots[slot]?.name ?? slot;
 }
@@ -623,7 +626,7 @@ export function planLiftText(state: State, lift: LiftId, config: ProgrammeConfig
   const s = prescribe(state, config, date, lift === 'front_squat' ? 1 : 2);
   const item = s.kind === 'session' ? s.blocks.flatMap((b) => b.items).find((i) => i.kind === 'slot' && i.slot === lift) : undefined;
   const p = item && item.kind === 'slot' ? item.prescription : prescribeLift(state, config, lift, date);
-  if (p.kind !== 'lift') return 'ask your coach';
+  if (p.kind !== 'lift') return noSessionText(config, date) ? 'nothing planned in the app' : 'ask your coach';
   const single = p.single_suggested && !p.single_suggested.taken ? 'test single, then ' : '';
   if (p.mode === 'wave' && p.position !== undefined) return `${single}${POSITION_LABEL[p.position].toLowerCase()} ${kg(p.load)} kg`;
   const sets = p.sets_max !== undefined && p.sets_max !== p.sets ? `${p.sets} to ${p.sets_max}` : `${p.sets}`;
@@ -828,14 +831,16 @@ export function weekStart(config: ProgrammeConfig, week: number): IsoDate {
  */
 export function historyLines(groups: readonly SessionGroup[], config: ProgrammeConfig, today: IsoDate, weeks?: number): { lines: HistoryLine[]; more: boolean } {
   if (!groups.length) return { lines: [], more: false };
-  const current = programmeWeek(config, today);
+  // Past the last planned week there are no weeks to number.
+  const now = contextFor(config, today);
+  const current = now.week <= now.total ? now.week : undefined;
   const byWeek = new Map<number, SessionGroup[]>();
   groups.forEach((g) => {
     const w = programmeWeek(config, g.date);
     byWeek.set(w, [...(byWeek.get(w) ?? []), g]);
   });
   const first = Math.min(...byWeek.keys());
-  const top = Math.max(current, ...byWeek.keys());
+  const top = Math.max(current ?? now.total, ...byWeek.keys());
   const bottom = weeks !== undefined ? Math.max(first, top - weeks + 1) : first;
   const lines: HistoryLine[] = [];
   let w = top;
@@ -1012,7 +1017,18 @@ export function contextFor(config: ProgrammeConfig, date: IsoDate): { week: numb
 /** "Week 4 of 25 · Block 1: build tissue and reserve". */
 export function weekLine(config: ProgrammeConfig, date: IsoDate): string {
   const c = contextFor(config, date);
+  if (c.week > c.total) return noSessionText(config, date)?.title ?? '';
   return [c.week >= 1 ? `Week ${c.week} of ${c.total}` : '', c.block ?? ''].filter(Boolean).join(' · ');
+}
+
+/** What Today says on a date the programme has no gym session for, in words (ui_spec_v1_13.md §54). */
+export function noSessionText(config: ProgrammeConfig, date: IsoDate): { title: string; line: string } | undefined {
+  const long = (d: IsoDate): string => `${weekdayName(d)} ${prettyDate(d).split(' ').slice(1).join(' ')}`;
+  const meso = mesocycleOn(config, date);
+  const [first, last] = [config.mesocycles[0]!, config.mesocycles.at(-1)!];
+  if (meso) return meso.template === null ? { title: 'The intensive', line: `No gym sessions are planned in the app from ${long(meso.start)} to ${long(meso.end)}.` } : undefined;
+  if (date > last.end) return { title: 'The programme has finished', line: `No gym sessions are planned in the app after ${long(last.end)}.` };
+  return date < first.start ? { title: 'The programme has not started', line: `Gym sessions are planned in the app from ${long(first.start)}.` } : undefined;
 }
 
 /** §3: "Block 1 · week 4 of 8". */

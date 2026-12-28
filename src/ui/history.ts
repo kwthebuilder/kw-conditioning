@@ -10,7 +10,7 @@ import type { SessionDay } from '../engine';
 import type { App, Ctx } from './app';
 import { backLink, badge, dotStrip, listRow, moreButton, notice, quietButton } from './components';
 import { h, type Child } from './dom';
-import { contextFor, countsText, dailyValues, displayName, estimatedMax, historyLines, historyLineText, kg, kg1, liftHistories, liftValueText, outcomeLine, prettyDate, shortDid, trendText, weekLine, type LiftHistory, type RecordRow, type RecordView, type SessionGroup } from './model';
+import { contextFor, countsText, dailyValues, displayName, estimatedMax, historyLines, historyLineText, kg, kg1, liftHistories, liftValueText, midName, outcomeLine, prettyDate, shortDid, trendText, weekLine, type LiftHistory, type RecordRow, type RecordView, type SessionGroup } from './model';
 
 const NS = 'http://www.w3.org/2000/svg';
 function svg(tag: string, attrs: Record<string, string | number>, ...children: SVGElement[]): SVGElement {
@@ -70,8 +70,8 @@ function mainText(ctx: Ctx, v: RecordView): string {
   return mains.map((r) => {
     const name = displayName(r.item.slot, ctx.config);
     const own = ctx.titleOf(v) === `${name} day` ? '' : `${name} `;
-    if (!r.step) return `${name.toLowerCase()} not logged`;
-    if (r.status === 'skipped') return `${name.toLowerCase()} skipped`;
+    if (!r.step) return `${midName(name)} not logged`;
+    if (r.status === 'skipped') return `${midName(name)} skipped`;
     return r.step.item.log.kind === 'swap' ? `${r.step.item.log.to} instead` : `${own}${shortDid(r.step.item.log, ctx.config)}`;
   }).join(' · ');
 }

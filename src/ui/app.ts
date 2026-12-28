@@ -16,6 +16,8 @@ export interface FormValues {
   rir?: number | null;
   missed?: boolean;
   tempo?: boolean;
+  /** The change sheet: the reps were typed, so they are the athlete's and not the plan's. */
+  ownReps?: boolean;
   value?: number | null;
   sets?: number | null;
   cut?: boolean;
@@ -63,6 +65,8 @@ export type Sheet =
   | { kind: 'ask'; title: string; text: string; yes: string; no: string; answer: (ok: boolean) => void }
   /** One thing to be told, such as a refused import. */
   | { kind: 'said'; title: string; text: string }
+  /** The phone refused to keep a change; nothing moved. */
+  | { kind: 'unsaved'; retry: () => void }
   | { kind: 'history' | 'recordoptions' | 'savecopy' | 'setupbackup' | 'everything' }
   | { kind: 'check'; date: IsoDate }
   | { kind: 'tm'; lift: LiftId }
@@ -74,6 +78,7 @@ export type Sheet =
   | { kind: 'differences' }
   | { kind: 'next' }
   | { kind: 'donelist' }
+  | { kind: 'flare' }
   | { kind: 'changed' }
   | { kind: 'length' }
   | { kind: 'tendon'; date: IsoDate }
@@ -85,7 +90,8 @@ export type Sheet =
 /** One step back: the pill above the tab bar, and the session sheet while it still applies. */
 export interface Undo {
   label: string;
-  run: () => void;
+  /** False when the phone would not save it, so the step can still be taken back. */
+  run: () => boolean;
   /** The state this undo belongs to; if anything else has changed it since, the undo is gone. */
   state: State;
 }
@@ -101,6 +107,8 @@ export interface FinishView {
   length?: number;
   moved: string[];
   next: string[];
+  /** Sets ticked in this session that never reached the log. Closing drops them. */
+  ticked: { slot: string; name: string; sets: number }[];
 }
 
 export interface App {
@@ -200,7 +208,7 @@ export interface Ctx {
   changes?: { date: IsoDate; lines: string[]; count: number };
   /** The next session, on the finished screen. */
   nextPlan?: { title: string; line: string; slot: string; items: PlanItem[] };
-  dayTitle: (day: SessionDay) => string;
+  dayTitle: (day: SessionDay, date?: IsoDate) => string;
   titleOf: (view: RecordView) => string;
   /** "Day 1 was next. Last session: Thu 24 Dec." */
   dayFacts: string;

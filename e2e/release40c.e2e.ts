@@ -3,7 +3,7 @@
  * test or more per finding, numbered as in the review. Synthetic data only.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { answer, card, dismiss, entries, logJumpTest, open, openItem, options, pill, sessionSheet, setWeight, sheet, start, stored, THREE_BLOCKS, tick, tickAll } from './helpers';
+import { answer, card, closeSession, dismiss, entries, logJumpTest, open, openItem, options, pill, reopenAt, row, sessionSheet, setWeight, sheet, skip, start, stored, switchDay, tab, THREE_BLOCKS, tick, tickAll } from './helpers';
 
 const MON = '2026-12-28T18:00:00+08:00'; // week 16, front squat day
 const RDL = 'Romanian deadlift, dumbbells';
@@ -202,6 +202,27 @@ test.describe('on the front squat day of week 16', () => {
     expect((await today(page)).map((l) => l.kind)).toEqual(['session_start', 'barbell']);
   });
 
+  test('4: an import that cannot be saved leaves the phone as it was', async ({ page }) => {
+    const before = await page.evaluate(() => localStorage.getItem('acro-base-sc/state'));
+    await tab(page, 'More');
+    const dl = page.waitForEvent('download');
+    await page.getByRole('button', { name: /^Export a copy/ }).click();
+    const path = await (await dl).path();
+    await tab(page, 'Today');
+    await logJumpTest(page);
+    const logged = await page.evaluate(() => localStorage.getItem('acro-base-sc/state'));
+    expect(logged).not.toBe(before);
+    await refuse(page, true);
+    await tab(page, 'More');
+    await page.locator('input[type=file]').setInputFiles(path);
+    await sheet(page).getByRole('button', { name: 'Replace it' }).click();
+    await expect(sheet(page, 'Not saved')).toBeVisible();
+    await dismiss(page);
+    await tab(page, 'Today');
+    await expect(page.locator('.done-row')).toContainText('1 done');
+    expect(await page.evaluate(() => localStorage.getItem('acro-base-sc/state'))).toBe(logged);
+  });
+
   test('4: a done-or-not exercise, a skip, an undo, closing and a tendon answer are refused as plainly', async ({ page }) => {
     const said = sheet(page, 'Not saved');
     const kinds = async (): Promise<unknown[]> => (await today(page)).map((l) => l.kind);
@@ -295,6 +316,34 @@ test.describe('on the front squat day of week 16', () => {
     });
   }
 
+  for (const day of [1, 2] as const) {
+    test(`5: nor on the question of any exercise at 360 x 640, day ${day}`, async ({ page }) => {
+      test.setTimeout(90_000);
+      await page.setViewportSize({ width: 360, height: 640 });
+      await switchDay(page, day);
+      await page.getByRole('button', { name: 'Start', exact: true }).click();
+      const slots = await page.locator('.r[data-slot]').evaluateAll((r) => r.map((x) => (x as HTMLElement).dataset.slot!));
+      expect(slots.length).toBeGreaterThan(6);
+      for (const slot of slots) {
+        const r = page.locator(`.r[data-slot="${slot}"]`);
+        if (await r.count()) await r.click();
+        const ex = page.locator(`.live .ex[data-slot="${slot}"]`);
+        const later = ex.locator('.set.todo .dot-btn');
+        if (await later.count()) await later.last().click();
+        else await ex.getByRole('button', { name: /^Done: / }).click();
+        // A first-ever weight is asked for on the way.
+        if (await page.getByRole('dialog').count()) await sheet(page).getByRole('button', { name: 'Done' }).click();
+        await page.clock.runFor(300);
+        expect(await covered(page), slot).toEqual([]);
+        if (await ex.locator('.answer').count()) {
+          await ex.getByRole('button', { name: `Options: ${await ex.getByRole('heading').innerText()}` }).click();
+          await sheet(page).getByRole('button', { name: 'Skip it' }).click();
+          await sheet(page).getByRole('button', { name: 'No reason' }).click();
+        }
+      }
+    });
+  }
+
   // --- 6 --------------------------------------------------------------------
 
   test('6: after only the warm-up, its row and its dot open the list', async ({ page }) => {
@@ -306,5 +355,248 @@ test.describe('on the front squat day of week 16', () => {
     await page.mouse.click(d.x + 4, d.y + 4);
     await expect(sheet(page, 'So far')).toContainText('Ticked for today');
   });
-//MORE
+  // --- 9, 11, 12, 13, 14, 17, 18, 19 ------------------------------------------
+
+  test('9: closing a session left open says which ticked sets would be dropped, and offers to log them first', async ({ page }) => {
+    await openItem(page, FS);
+    await tickAll(page, FS);
+    await answer(page, FS, { left: '2' });
+    await openItem(page, RDL);
+    await tick(page, RDL);
+    await reopenAt(page, '2026-12-29T09:00:00+08:00');
+    await page.getByRole('button', { name: 'Close it' }).click();
+    const s = sheet(page);
+    await expect(s.locator('.dropped')).toHaveText('1 Romanian deadlift set was ticked but never logged. Closing drops it.');
+    await s.getByRole('button', { name: 'Log Romanian deadlift first' }).click();
+    await expect(card(page, RDL).locator('.set.done')).toHaveCount(1);
+    await tick(page, RDL);
+    await answer(page, RDL, { reps: 7, left: '1' });
+    expect(await last(page, 'slot')).toMatchObject({ slot: 'db_rdl', date: '2026-12-28', last_set: { reps: 7 } });
+    await (await sessionSheet(page)).getByRole('button', { name: /^Close the session/ }).click();
+    await expect(s.locator('.dropped')).toHaveCount(0);
+  });
+
+  test('11: the finished screen has a "..." only while there is something behind it', async ({ page }) => {
+    await logJumpTest(page);
+    await closeSession(page);
+    const dots = page.getByRole('button', { name: 'Session options' });
+    await expect(dots).toBeVisible();
+    await dots.click();
+    await expect(sheet(page).getByRole('button', { name: /^Undo/ })).toBeVisible();
+    await dismiss(page);
+    await page.reload();
+    await expect(page.locator('.closing')).toBeVisible();
+    await expect(dots).toHaveCount(0);
+  });
+
+  test('12: a name keeps its capital after a colon and in a title, and is lower case inside a sentence', async ({ page }) => {
+    await openItem(page, RDL);
+    await tick(page, RDL);
+    await expect(pill(page)).toHaveText(`Undo: ${RDL} set 1`);
+    await (await options(page, RDL)).getByRole('button', { name: 'Skip it' }).click();
+    await expect(sheet(page, `Skip ${RDL}`)).toBeVisible();
+    await dismiss(page);
+    await (await options(page, RDL)).getByRole('button', { name: 'Do something else' }).click();
+    await expect(sheet(page)).toContainText(`In place of ${RDL}.`);
+    await dismiss(page);
+    await openItem(page, FS);
+    await (await options(page, FS)).getByRole('button', { name: 'Do something else' }).click();
+    await expect(sheet(page)).toContainText('In place of front squat.');
+  });
+
+  test('13: a single-step item is never counted in sets', async ({ page }) => {
+    await openItem(page, 'Jump test');
+    await tick(page, 'Jump test');
+    await (await options(page, 'Jump test')).getByRole('button', { name: 'Skip it' }).click();
+    await expect(sheet(page)).toContainText("You've ticked it as done. Skipping keeps none of it.");
+    await expect(sheet(page).getByRole('button', { name: 'That was my last set' })).toHaveCount(0);
+    await dismiss(page);
+    await (await sessionSheet(page)).getByRole('button', { name: /^Out of time/ }).click();
+    await expect(sheet(page).locator('.keep', { hasText: 'Jump test' })).toContainText('Ticked, not logged yet');
+    await expect(sheet(page)).not.toContainText('1 of 1');
+  });
+
+  test('14: one long unbroken word wraps inside its row at 360 px', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    const word = 'Reverselungewithdeficitandpauseatthebottomofeverysinglerep';
+    const over = (): Promise<string[]> =>
+      page.evaluate(() => {
+        const out: string[] = [];
+        for (const box of document.querySelectorAll('.card, .sheet, .chip, .lrow')) {
+          const right = box.getBoundingClientRect().right;
+          const tw = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+          for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+            const r = document.createRange();
+            r.selectNodeContents(n);
+            for (const b of r.getClientRects()) if (b.right > right + 0.5) out.push(`${box.className}: ${n.textContent}`);
+          }
+        }
+        return out;
+      });
+    await openItem(page, RDL);
+    await (await options(page, RDL)).getByRole('button', { name: 'Do something else' }).click();
+    await sheet(page).getByRole('button', { name: 'Something else' }).click();
+    await sheet(page).getByLabel('Name of the exercise').fill(word);
+    await sheet(page).getByRole('button', { name: 'Log it' }).click();
+    await page.locator('.done-row').click();
+    await expect(sheet(page)).toContainText(word);
+    expect(await over()).toEqual([]);
+    // Nothing sits on the chevron either.
+    const r = sheet(page).locator('[data-done="db_rdl"]');
+    const text = (await r.locator('.txt').boundingBox())!;
+    expect(text.x + text.width).toBeLessThanOrEqual((await r.locator('.chev').boundingBox())!.x);
+    await r.click();
+    expect(await over()).toEqual([]);
+    await dismiss(page);
+    await tab(page, 'History');
+    await page.locator('.session-row').first().click();
+    await expect(page.locator('[data-row="db_rdl"]')).toContainText(word);
+    expect(await over()).toEqual([]);
+  });
+
+  test('17: switching day with only a weight changed asks first and says what goes', async ({ page }) => {
+    await openItem(page, FS);
+    await setWeight(page, FS, '80');
+    await (await sessionSheet(page)).getByRole('button', { name: /^Switch to deadlift day/ }).click();
+    await expect(sheet(page)).toContainText("You've changed front squat. Switching puts it back to the plan.");
+    await sheet(page).getByRole('button', { name: 'Stay here' }).click();
+    await expect(card(page, FS)).toContainText('80 kg');
+    await tick(page, FS);
+    await openItem(page, RDL);
+    await setWeight(page, RDL, '20');
+    await (await sessionSheet(page)).getByRole('button', { name: /^Switch to deadlift day/ }).click();
+    await expect(sheet(page)).toContainText("You've ticked 1 set that isn't in the log yet. Switching clears it. You've changed Romanian deadlift, dumbbells. Switching puts it back to the plan.");
+    await sheet(page).getByRole('button', { name: 'Switch', exact: true }).click();
+    await expect(page.locator('h1.today')).toHaveText('Deadlift day');
+    await pill(page).click();
+    await expect(card(page, RDL)).toContainText('20 kg');
+  });
+
+  test('18: a session open for hours says since when, with the day', async ({ page }) => {
+    await logJumpTest(page);
+    await reopenAt(page, '2026-12-29T09:00:00+08:00');
+    await page.getByRole('button', { name: 'Carry on' }).click();
+    await expect(page.locator('.left-open')).toContainText('This has been open since 18:00 on Monday');
+  });
+
+  test('19: a missing answer is a darker field, a glyph and words, with no box drawn round it', async ({ page }) => {
+    await openItem(page, RDL);
+    await tickAll(page, RDL);
+    const field = card(page, RDL).getByRole('spinbutton', { name: 'Reps, last set' }).locator('xpath=..');
+    const look = (): Promise<string[]> => field.evaluate((e) => { const c = getComputedStyle(e); return [c.backgroundColor, c.outlineStyle, c.borderStyle, c.boxShadow]; });
+    const plain = await look();
+    await answer(page, RDL, { left: '1' });
+    const missing = await look();
+    expect(missing[0]).not.toBe(plain[0]);
+    expect(missing.slice(1)).toEqual(['none', 'none', 'none']);
+    const err = card(page, RDL).getByRole('alert');
+    await expect(err).toHaveText('Set the reps first.');
+    await expect(err.locator('svg')).toBeVisible();
+  });
+
+  // --- 7 --------------------------------------------------------------------
+
+  for (const [w, h] of [[390, 844], [360, 640]] as const) {
+    test(`7: after a pain score above 3 the full text shows before starting, and is one row once live (${w} x ${h})`, async ({ page }) => {
+      await page.setViewportSize({ width: w, height: h });
+      await page.locator('.session-check').getByRole('button', { name: 'Yes' }).click();
+      await sheet(page).getByLabel('Patellar tendon', { exact: true }).fill('5');
+      await sheet(page).getByRole('button', { name: 'Save' }).click();
+      const full = await page.locator('.protocol').innerText();
+      expect(full).toContain('Never cease; reduce.');
+      await start(page);
+      await expect(page.locator('.protocol')).toHaveCount(0);
+      const flare = page.getByRole('button', { name: 'You reported tendon pain above 3' });
+      expect((await flare.boundingBox())!.y).toBeGreaterThan((await page.locator('.done-row').boundingBox())!.y);
+      await expect(flare.locator('svg')).toHaveCount(2);
+      await openItem(page, FS);
+      const doing = (await page.locator('.set.now').boundingBox())!;
+      expect(doing.y).toBeGreaterThan(0);
+      expect(doing.y + doing.height).toBeLessThan((await page.locator('.tabs').boundingBox())!.y);
+      await flare.click();
+      const said = await sheet(page).innerText();
+      for (const part of full.split('\n').filter(Boolean)) expect(said).toContain(part);
+      await dismiss(page);
+      await logJumpTest(page);
+      await closeSession(page);
+      const b = (await page.getByRole('button', { name: 'Back up now' }).boundingBox())!;
+      if (h === 844) expect(b.y + b.height).toBeLessThan((await page.locator('.tabs').boundingBox())!.y);
+      await expect(flare).toBeVisible();
+    });
+  }
+
+  // --- the switch in dark, and the frame ---------------------------------------
+
+  test('15: in dark the chosen half of Sessions / Lifts is a shape of its own; the frame follows the theme', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await tab(page, 'History');
+    const bg = (sel: string): Promise<string> => page.locator(sel).evaluate((e) => getComputedStyle(e).backgroundColor);
+    expect(await bg('.seg .on')).toBe('rgba(243, 241, 236, 0.16)');
+    const frame = await page.locator('meta[name="theme-color"]').evaluateAll((m) => m.map((x) => [(x as HTMLMetaElement).media, (x as HTMLMetaElement).content]));
+    expect(frame).toEqual([['(prefers-color-scheme: light)', '#F7F3EC'], ['(prefers-color-scheme: dark)', '#111219']]);
+  });
+});
+
+// --- 8 ----------------------------------------------------------------------
+
+test('8: three to alternate are called three, and a pair is called a pair', async ({ page }) => {
+  await open(page, '2026-09-21T18:00:00+08:00'); // week 2
+  await expect(page.locator('.next', { has: row(page, 'Nordic curl') }).locator('.label')).toContainText('alternate these three');
+  await expect(page.locator('.next', { has: row(page, 'Weighted pull-up') }).locator('.label')).toContainText('alternate these two');
+  await openItem(page, 'Nordic curl');
+  await expect(page.locator('.pairtag')).toHaveText('Group of three · alternate these three');
+  await skip(page, 'Nordic curl');
+  await openItem(page, 'Incline Y-raise');
+  await expect(page.locator('.pairtag')).toHaveText('Pair · alternate these two');
+});
+
+// --- 10 ---------------------------------------------------------------------
+
+for (const [at, title, line] of [
+  ['2027-03-09', 'The intensive', 'No gym sessions are planned in the app from Monday 8 Mar to Friday 19 Mar.'],
+  ['2027-04-05', 'The programme has finished', 'No gym sessions are planned in the app after Friday 19 Mar.'],
+] as const) {
+  test(`10: ${title}: one plain line, and no impossible week or internal word on any tab`, async ({ page }) => {
+    await open(page, `${at}T18:00:00+08:00`, THREE_BLOCKS);
+    await expect(page.locator('h1.today')).toHaveText(title);
+    expect((await page.locator('main').innerText()).split('\n').filter(Boolean).slice(0, 2)).toEqual([title, line]);
+    await expect(page.getByRole('button', { name: 'Session options' })).toHaveCount(0);
+    for (const t of ['Today', 'History', 'More'] as const) {
+      await tab(page, t);
+      const text = await page.locator('body').innerText();
+      expect(text).not.toMatch(/Week (2[6-9]|3\d)|[Mm]esocycle|template|config|INTENSIVE|ask your coach/);
+      expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+    }
+  });
+}
+
+test('10: a session left open just before the intensive is still asked about, under a plain title', async ({ page }) => {
+  await open(page, '2027-03-07T18:00:00+08:00', THREE_BLOCKS);
+  await skip(page, (await page.locator('.r .name').nth(1).innerText()));
+  await reopenAt(page, '2027-03-08T09:00:00+08:00');
+  await expect(page.locator('h1.today')).toHaveText('The intensive');
+  await page.getByRole('button', { name: 'Carry on' }).click();
+  await expect(page.locator('h1.today')).toHaveText(/ day$/);
+  await expect(page.locator('.eyebrow')).toContainText("Sun 7 Mar's session");
+});
+
+// --- a test single logged with the exercise on screen --------------------------
+
+test('after a test single the exercise on screen moves to the new weight, which is no change from the plan', async ({ page }) => {
+  await open(page, '2027-01-25T18:00:00+08:00', THREE_BLOCKS);
+  await openItem(page, FS);
+  const c = card(page, FS);
+  const shown = (): Promise<string> => c.locator('.set .w b').last().innerText();
+  const before = await shown();
+  await c.getByRole('button', { name: 'Done: Front squat test single' }).click();
+  await c.getByLabel('Single', { exact: true }).fill('120');
+  await c.getByRole('group', { name: 'Reps left after the single' }).getByRole('button', { name: '2' }).click();
+  await c.getByRole('button', { name: 'Log it' }).click();
+  const after = await shown();
+  expect(after).not.toBe(before);
+  await tickAll(page, FS);
+  await answer(page, FS, { left: '2' });
+  const log = (await entries(page, 'barbell')).at(-1)!.log as { last_set: { load: number }; override?: unknown };
+  expect(`${log.last_set.load} kg`).toBe(after);
+  expect(log).not.toHaveProperty('override');
 });

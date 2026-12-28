@@ -303,7 +303,7 @@ for (const scheme of ['light', 'dark'] as const) {
         const probe = document.createElement('i');
         document.body.append(probe);
         const seen = (v: string): string => { probe.style.color = v; return getComputedStyle(probe).color; };
-        const allowed = new Set(['rgba(0, 0, 0, 0)', ...['bg', 'card', 'text', 'text-2', 'line', 'fill', 'fill-2', 'faint', 'dim', 'white', 'done', 'done-tint', 'done-glyph', 'doing', 'doing-tint', 'doing-glyph', 'next', 'next-tint', 'next-glyph'].map((v) => seen(css.getPropertyValue(`--${v}`))), seen(`color-mix(in srgb, ${css.getPropertyValue('--card')} 95%, transparent)`)]);
+        const allowed = new Set(['rgba(0, 0, 0, 0)', ...['bg', 'card', 'text', 'text-2', 'line', 'fill', 'fill-2', 'faint', 'dim', 'white', 'chosen', 'done', 'done-tint', 'done-glyph', 'doing', 'doing-tint', 'doing-glyph', 'next', 'next-tint', 'next-glyph'].map((v) => seen(css.getPropertyValue(`--${v}`))), seen(`color-mix(in srgb, ${css.getPropertyValue('--card')} 95%, transparent)`)]);
         probe.remove();
         const out: string[] = [];
         for (const e of document.querySelectorAll('body, body *')) {

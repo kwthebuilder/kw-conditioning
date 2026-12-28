@@ -83,7 +83,7 @@ test('Do something else: one tap picks the swap, the numbers are optional, nothi
   await sheet(page).getByRole('button', { name: 'Chest-supported row' }).click();
   await sheet(page).getByLabel('Weight, optional', { exact: true }).fill('30');
   await sheet(page).getByRole('button', { name: 'Log it' }).click();
-  await expect(page.locator('.undo-pill')).toHaveText('Undo: weighted pull-up swap');
+  await expect(page.locator('.undo-pill')).toHaveText('Undo: Weighted pull-up swap');
   const after = await stored(page);
   const swap = after.log.at(-1)!;
   expect(swap.log).toMatchObject({ kind: 'swap', slot: 'pull_up', date: '2026-10-19', to: 'Chest-supported row', load: 30 });

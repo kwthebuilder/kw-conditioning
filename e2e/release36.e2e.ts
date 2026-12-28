@@ -39,7 +39,7 @@ test('§35 B-week Day 2: the row points to the split-stance cable row, which the
   await (await options(page, 'Chest-supported row')).getByRole('button', { name: 'Do something else' }).click();
   await sheet(page).getByRole('button', { name: 'Split-stance one-arm cable row' }).click();
   await sheet(page).getByRole('button', { name: 'Log it' }).click();
-  await expect(page.locator('.undo-pill')).toHaveText('Undo: chest-supported row swap');
+  await expect(page.locator('.undo-pill')).toHaveText('Undo: Chest-supported row swap');
   const swap = (await stored(page)).log.at(-1)!;
   expect(swap.log).toMatchObject({ kind: 'swap', slot: 'cs_row', to: 'Split-stance one-arm cable row' });
   await openItem(page, 'One-arm overhead carry');

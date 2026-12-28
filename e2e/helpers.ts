@@ -186,7 +186,7 @@ export async function logJumpTest(page: Page, cm = '45'): Promise<void> {
   await tick(page, 'Jump test');
   await card(page, 'Jump test').getByLabel('Jump height, average of 3', { exact: true }).fill(cm);
   await card(page, 'Jump test').getByRole('button', { name: 'Save' }).click();
-  await expect(pill(page)).toHaveText('Undo: jump test');
+  await expect(pill(page)).toHaveText('Undo: Jump test');
 }
 
 /** Skip an exercise from its options, with a reason or none. */

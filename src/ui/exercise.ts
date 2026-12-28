@@ -4,9 +4,9 @@
  */
 import { h, calculator, stepper, type Child } from './dom';
 import { answering, exerciseOf, hasLoad, loadAt, repsAt, shortSets, singleKey, totalSets, WARMUP } from './draft';
-import { badge, capsules, glyph, mainButton, moreButton, quietButton } from './components';
+import { alternate, badge, capsules, glyph, mainButton, moreButton, quietButton } from './components';
 import type { LiveItem } from './live';
-import { clockText, kg, lastLogged, loadText, POSITION_LABEL, POSITION_PCT, shortDid, tissueTags } from './model';
+import { clockText, kg, lastLogged, loadText, numberWord, POSITION_LABEL, POSITION_PCT, shortDid, tissueTags } from './model';
 import { guidance, PER_HAND, warmupText, type Spec } from './spec';
 import type { App, Ctx } from './app';
 
@@ -166,8 +166,8 @@ function answerStep(app: App, ctx: Ctx, item: LiveItem, i: number): HTMLElement 
     const st = stepper({ label: 'Jump height, average of 3', unit: 'cm', value: a.value ?? null, step: 0.5, start: 40, onChange: (x) => set({ value: x }), invalid: err !== undefined });
     body.push(st.el, calculator('height', (x) => { set({ value: x }); st.input.value = String(x); }), errLine, mainButton('Save', () => ctx.logIt(slot), { wide: true }));
   } else {
-    const r = stepper({ label: 'Best reactive strength index', value: a.rsi ?? null, step: 0.01, start: 1.5, onChange: (x) => set({ rsi: x }) });
-    const j = stepper({ label: 'Best trap-bar jump height', unit: 'cm', value: a.trapCm ?? null, step: 0.5, start: 35, onChange: (x) => set({ trapCm: x }) });
+    const r = stepper({ label: 'Best reactive strength index', value: a.rsi ?? null, step: 0.01, start: 1.5, onChange: (x) => set({ rsi: x }), invalid: err !== undefined });
+    const j = stepper({ label: 'Best trap-bar jump height', unit: 'cm', value: a.trapCm ?? null, step: 0.5, start: 35, onChange: (x) => set({ trapCm: x }), invalid: err !== undefined });
     body.push(r.el, calculator('rsi', (x) => { set({ rsi: x }); r.input.value = String(x); }), j.el, calculator('height', (x) => { set({ trapCm: x }); j.input.value = String(x); }), errLine, mainButton('Save', () => ctx.logIt(slot), { wide: true }));
   }
   return h('div', { class: 'answer', 'data-answer': slot }, ...body);
@@ -262,7 +262,7 @@ function exercise(app: App, ctx: Ctx, item: LiveItem, doing: boolean): HTMLEleme
   }
   box.append(h('div', { class: 'hd' }, badge(item.slot, 'now'), h('div', { class: 't' }, h('h2', {}, item.name), h('p', { class: 'sub' }, supportLine(ctx, item, true))), moreButton(`Options: ${item.name}`, () => ctx.openSheet({ kind: 'exercise', slot: item.slot }))));
   if (s.refer) {
-    box.append(h('p', { class: 'refer' }, `Ask your coach: ${s.refer}`));
+    box.append(h('p', { class: 'refer' }, 'Ask your coach what to do here.'));
     return box;
   }
   const tags = tissueTags(ctx.history, app.today, item.slot, ctx.config);
@@ -292,7 +292,7 @@ export function openCard(app: App, ctx: Ctx, open: LiveItem[], doing: string | u
   return h(
     'div',
     { class: 'card live k-now', 'data-open': open.map((i) => i.slot).join(' ') },
-    pair ? h('p', { class: 'pairtag' }, glyph('pair'), 'Pair · alternate these two') : null,
+    pair ? h('p', { class: 'pairtag' }, glyph('pair'), `${open.length === 2 ? 'Pair' : `Group of ${numberWord(open.length).toLowerCase()}`} · ${alternate(open.length)}`) : null,
     ...open.flatMap((i, k) => [k ? h('div', { class: 'sep' }) : null, exercise(app, ctx, i, i.slot === doing)]),
   );
 }

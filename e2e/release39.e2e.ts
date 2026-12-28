@@ -112,7 +112,7 @@ for (const [w, h] of [[390, 844], [360, 640]] as const) {
     // It goes by itself; the session sheet still has it.
     await page.clock.runFor(6_500);
     await expect(pill(page)).toHaveCount(0);
-    await expect((await sessionSheet(page)).getByRole('button', { name: 'Undo: front squat set 1' })).toBeVisible();
+    await expect((await sessionSheet(page)).getByRole('button', { name: 'Undo: Front squat set 1' })).toBeVisible();
   });
 }
 

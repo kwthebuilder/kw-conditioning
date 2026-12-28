@@ -36,7 +36,10 @@
         --next: #9A6A00;
         --next-tint: #FFF0C2;
         --next-glyph: #9A6A00;
+        --chosen: var(--card);
         --white: #FFFFFF;
+        /* The bottom of the screen: the tab bar, and room for the undo pill above it. */
+        --kept: calc(150px + env(safe-area-inset-bottom, 0px));
         --safe-t: env(safe-area-inset-top, 0px);
         --safe-b: env(safe-area-inset-bottom, 0px);
         color-scheme: light;
@@ -60,6 +63,7 @@
           --doing: #456DD9;
           --doing-tint: #1E2746;
           --doing-glyph: #8FB0FF;
+          --chosen: rgb(var(--ink) / 0.16);
           --next-tint: #42351D;
           --next-glyph: #F2C94C;
           color-scheme: dark;
@@ -78,12 +82,13 @@
         margin: 0 auto;
         max-width: 40rem;
         min-height: 100vh;
-        padding: calc(20px + var(--safe-t)) 20px calc(108px + var(--safe-b));
+        padding: calc(20px + var(--safe-t)) 20px calc(14px + var(--kept));
         background: var(--bg);
         color: var(--text);
         font: 400 17px/22px -apple-system, system-ui, "SF Pro Text", sans-serif;
         font-variant-numeric: tabular-nums;
         -webkit-font-smoothing: antialiased;
+        overflow-wrap: break-word;
       }
       h1, h2, h3, p, ul { margin: 0; }
       h1 { font-size: 28px; line-height: 34px; font-weight: 700; overflow-wrap: anywhere; }
@@ -110,6 +115,7 @@
       .top h1 { margin-top: 4px; }
       h1.page-title { margin-top: 4px; }
       .about { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 15px; line-height: 20px; color: var(--text-2); }
+      .ask + .about { margin-top: 10px; }
       p.about { min-height: 0; margin: 6px 0; }
 
       /* buttons */
@@ -171,6 +177,8 @@
       .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin-top: 8px; }
       .lastchip { min-height: 44px; display: inline-flex; align-items: center; }
       .chip { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 6px 12px 6px 10px; border-radius: 16px; background: var(--fill); font-size: 15px; line-height: 20px; color: var(--text-2); }
+      .chip { max-width: 100%; }
+      .chip > span { min-width: 0; overflow-wrap: anywhere; }
       .chip b { color: var(--text); }
       .chip .g { width: 15px; height: 15px; stroke-width: 1.8; stroke: var(--text-2); }
       .sets { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 10px; }
@@ -178,7 +186,7 @@
       .dot { flex: none; width: 28px; height: 28px; border-radius: 999px; display: grid; place-items: center; font-size: 15px; line-height: 20px; font-weight: 600; }
       .dot .g { width: 14px; height: 14px; stroke-width: 2.4; }
       .dot-btn { flex: none; width: 44px; height: 44px; margin: 0 -8px; display: grid; place-items: center; }
-      .set .w, .answer .w { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; align-content: center; column-gap: 0.28em; font-size: 17px; line-height: 22px; font-weight: 400; }
+      .set .w, .answer .w { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; align-content: center; column-gap: 0.28em; overflow-wrap: anywhere; font-size: 17px; line-height: 22px; font-weight: 400; }
       .set .w b { font-weight: 600; }
       .set .note { flex: none; padding-right: 6px; font-size: 15px; line-height: 20px; color: var(--text-2); }
       .set.done { min-height: 44px; }
@@ -200,8 +208,8 @@
       .pairtag .g { width: 14px; height: 14px; }
 
       /* the last set's question */
-      .answer { border-radius: 16px; padding: 6px 12px 12px; background: var(--kb); display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; scroll-margin: 12px 0 calc(100px + var(--safe-b)); }
-      .set.now { scroll-margin: 12px 0 calc(100px + var(--safe-b)); }
+      .answer { border-radius: 16px; padding: 6px 12px 12px; background: var(--kb); display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; scroll-margin: 12px 0 var(--kept); }
+      .set.now { scroll-margin: 12px 0 var(--kept); }
       .ans-head { display: flex; align-items: center; gap: 12px; }
       .q { font-size: 15px; line-height: 20px; font-weight: 600; }
       .answer .preview, .short p { font-size: 15px; line-height: 20px; }
@@ -214,6 +222,7 @@
       .capsules button { flex: 1 1 44px; min-width: 44px; min-height: 44px; padding: 0 6px; border-radius: 999px; background: var(--fill); font-size: 17px; line-height: 22px; font-weight: 600; text-align: center; }
       .capsules.two button { flex-basis: 40%; font-size: 15px; line-height: 20px; }
       .answer .capsules button, .answer .btn.quiet, .answer .ctl { background: var(--card); }
+      .ctl:has(input.missing), .answer .ctl:has(input.missing) { background: var(--fill-2); }
       .capsules button.on, .answer .capsules button.on { background: var(--doing); color: var(--white); }
       .err { display: flex; gap: 8px; align-items: flex-start; font-size: 15px; line-height: 20px; font-weight: 600; }
       .err .g { width: 18px; height: 18px; stroke-width: 1.8; stroke: currentColor; }
@@ -222,9 +231,10 @@
       .next .card { padding: 0; }
       .r { position: relative; width: 100%; min-height: 68px; padding: 10px 16px; display: flex; align-items: center; gap: 12px; }
       .r + .r::before { content: ''; position: absolute; left: 68px; right: 0; top: 0; height: 1px; background: var(--line); }
-      .pair .r::after { content: ''; position: absolute; left: 35px; width: 2px; background: var(--fill-2); }
-      .pair .r:first-child::after { top: calc(50% + 20px); bottom: 0; }
-      .pair .r:last-child::after { top: 0; bottom: calc(50% + 20px); }
+      .pair .r { --join: linear-gradient(var(--fill-2) 0 0); }
+      .pair .r::after { content: ''; position: absolute; left: 35px; width: 2px; top: 0; bottom: 0; background: var(--join) top / 100% calc(50% - 20px) no-repeat, var(--join) bottom / 100% calc(50% - 20px) no-repeat; }
+      .pair .r:first-child::after { top: calc(50% + 20px); background: var(--fill-2); }
+      .pair .r:last-child::after { bottom: calc(50% + 20px); background: var(--fill-2); }
       .r .t { flex: 1; min-width: 0; }
       .r .name, .r .s { display: block; }
       .r .s { font-size: 15px; line-height: 20px; color: var(--text-2); margin-top: 1px; }
@@ -269,9 +279,11 @@
 
       /* undo pill and tab bar: the only things that float */
       .dock { position: fixed; left: 0; right: 0; bottom: calc(94px + var(--safe-b)); z-index: 9; display: grid; justify-items: center; pointer-events: none; }
-      .undo-pill { pointer-events: auto; display: flex; align-items: center; gap: 8px; min-height: 44px; max-width: calc(100vw - 40px); padding: 0 16px 0 12px; border-radius: 999px; background: var(--card); box-shadow: var(--shadow); font-size: 15px; line-height: 20px; font-weight: 600; }
+      /* While the pill shows, its strip of the screen is its own: nothing that can be tapped shows beside or under it. */
+      .dock:has(.undo-pill)::before { content: ''; position: fixed; left: 0; right: 0; bottom: 0; height: var(--kept); background: var(--bg); pointer-events: auto; }
+      .undo-pill { position: relative; pointer-events: auto; display: flex; align-items: center; gap: 8px; min-height: 44px; max-width: calc(100vw - 40px); padding: 0 16px 0 12px; border-radius: 999px; background: var(--card); box-shadow: var(--shadow); font-size: 15px; line-height: 20px; font-weight: 600; }
       .undo-pill .g { width: 18px; height: 18px; stroke: var(--text-2); }
-      .tabs { position: fixed; left: 24px; right: 24px; bottom: calc(22px + var(--safe-b)); z-index: 8; max-width: 38rem; height: 62px; margin: 0 auto; padding: 0 6px; border-radius: 31px; background: color-mix(in srgb, var(--card) 95%, transparent); box-shadow: var(--shadow); display: grid; grid-template-columns: repeat(3, 1fr); align-items: center; }
+      .tabs { position: fixed; left: 24px; right: 24px; bottom: calc(22px + var(--safe-b)); z-index: 10; max-width: 38rem; height: 62px; margin: 0 auto; padding: 0 6px; border-radius: 31px; background: color-mix(in srgb, var(--card) 95%, transparent); box-shadow: var(--shadow); display: grid; grid-template-columns: repeat(3, 1fr); align-items: center; }
       .tabs button { height: 50px; border-radius: 25px; display: grid; justify-items: center; align-content: center; gap: 3px; font-size: 11px; line-height: 13px; font-weight: 600; color: var(--text-2); }
       .tabs .g { width: 24px; height: 24px; }
       .tabs .on { color: var(--text); background: var(--fill-2); }
@@ -287,7 +299,6 @@
       .stepper { justify-content: flex-end; }
       .ctl { display: flex; border-radius: 16px; background: var(--fill); overflow: hidden; }
       .ctl:has(input:focus) { outline: 3px solid var(--doing-glyph); }
-      .ctl:has(input.missing) { outline: 2px solid var(--text); }
       .stepper input[type='number'] { flex: 1; width: 0; min-width: 0; min-height: 48px; padding: 0; border-radius: 0; outline: 0; background: transparent; text-align: center; font-size: 17px; font-weight: 600; }
       .stepper button.step { flex: none; width: 48px; min-height: 48px; font-size: 20px; font-weight: 600; text-align: center; }
       input[type='number'], input[type='text'], input[type='password'] { width: 100%; min-height: 48px; padding: 0 14px; border: 0; border-radius: 16px; background: var(--fill); font-size: 17px; -moz-appearance: textfield; appearance: textfield; }
@@ -320,7 +331,7 @@
       .back { min-height: 44px; margin: -12px 0 0 -4px; padding: 0 16px 0 4px; font-size: 15px; line-height: 20px; font-weight: 600; }
       .seg { display: flex; margin: 14px 0 4px; padding: 3px; border-radius: 999px; background: var(--fill); }
       .seg button { flex: 1; min-height: 44px; border-radius: 999px; background: none; font-size: 15px; line-height: 20px; font-weight: 400; text-align: center; }
-      .seg button.on { background: var(--card); font-weight: 600; }
+      .seg button.on { background: var(--chosen); font-weight: 600; }
       .week-head { display: flex; justify-content: space-between; gap: 10px; font-weight: 400; }
       h2.label { font-weight: 400; }
       .hist-empty { margin-bottom: 0; }

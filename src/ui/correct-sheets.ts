@@ -99,8 +99,8 @@ export function correctSheet(app: App, ctx: Ctx, t: Target): HTMLElement {
       break;
     }
     case 'phase_test': {
-      const r = stepper({ label: 'Best reactive strength index', value: v.rsi ?? null, step: 0.01, start: 1.5, onChange: (x) => (v.rsi = x) });
-      const j = stepper({ label: 'Best trap-bar jump height', unit: 'cm', value: v.trapCm ?? null, step: 0.5, start: 35, onChange: (x) => (v.trapCm = x) });
+      const r = stepper({ label: 'Best reactive strength index', value: v.rsi ?? null, step: 0.01, start: 1.5, onChange: (x) => (v.rsi = x), invalid: err !== undefined && v.rsi == null });
+      const j = stepper({ label: 'Best trap-bar jump height', unit: 'cm', value: v.trapCm ?? null, step: 0.5, start: 35, onChange: (x) => (v.trapCm = x), invalid: err !== undefined && v.trapCm == null });
       body.push(r.el, calculator('rsi', (x) => { v.rsi = x; r.input.value = String(x); }), j.el, calculator('height', (x) => { v.trapCm = x; j.input.value = String(x); }));
       break;
     }
@@ -116,7 +116,7 @@ export function correctSheet(app: App, ctx: Ctx, t: Target): HTMLElement {
   const save = s.type === 'fixed' && slot !== 'depth_jump' && done ? null : mainButton(ctx.edit ? (t.row.step ? 'Keep this change' : 'Add it') : 'Check the change', submit, { wide: true });
   if (s.type === 'fixed' && !done) body.unshift(sub('Did you do it?'));
   const test = s.type === 'cmj' || s.type === 'phase_test';
-  return sheetShell(`${t.row.step ? 'Change' : 'Add'} ${lower(name)}`, ctx.closeSheet,
+  return sheetShell(`${t.row.step ? 'Change' : 'Add'} ${name}`, ctx.closeSheet,
     sub(`Plan: ${slot === 'cmj' ? 'average of 3 jumps' : plannedText(t.row.item)}.${init ? ` You logged: ${didText(init, ctx.config)}.` : ''}`),
     ...body,
     errorLine(err),
@@ -147,7 +147,7 @@ export function singleSheet(app: App, ctx: Ctx, step: ReplayStep): HTMLElement {
   const send = (a: CorrectionAction, after: AnyLog | null): void => (ctx.edit ? ctx.setDraft({ slot: fk, actions: [a], after }) : ctx.previewCorrection(log.date, [a]));
   return sheetShell('Test single', ctx.closeSheet,
     sub(`${kg(log.load)} kg with ${log.rir} left.${tm !== undefined ? ` Estimated max ${kg1(estimatedMax(tm))} kg.` : ''} The day's sets are worked out from it, so changing it works them out again.`),
-    stepper({ label: 'Single', unit: 'kg', value: v.single ?? null, step: 2.5, start: log.load, onChange: (x) => (v.single = x) }).el,
+    stepper({ label: 'Single', unit: 'kg', value: v.single ?? null, step: 2.5, start: log.load, onChange: (x) => (v.single = x), invalid: app.errors.has(fk) && v.single == null }).el,
     q('How many reps were left?'),
     capsules('Reps left after the single', [0, 1, 2, 3].map((x) => ({ value: x, text: String(x) })), (x) => { v.rir = x; ctx.rerender(); }, v.rir ?? undefined),
     errorLine(app.errors.get(fk)),

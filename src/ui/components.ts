@@ -4,7 +4,7 @@
  */
 import { h, type Child } from './dom';
 import { GLYPHS, kindOf } from './glyphs';
-import { kg, prettyDate, type RecordRow } from './model';
+import { kg, numberWord, prettyDate, type RecordRow } from './model';
 
 export type When = 'done' | 'now' | 'next' | 'none';
 
@@ -20,6 +20,9 @@ export function glyph(name: string, cls = ''): SVGElement {
   svg.append(p);
   return svg;
 }
+
+/** "alternate these two": the words follow the count. */
+export const alternate = (n: number): string => `alternate these ${numberWord(n).toLowerCase()}`;
 
 export const chevron = (): SVGElement => glyph('chev', 'chev');
 
