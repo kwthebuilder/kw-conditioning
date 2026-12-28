@@ -1,6 +1,6 @@
 /**
  * The open exercise (design_scheme_v1_0.md §7): header, last time, one row per
- * set, the rest pill, the last set's question, and the words for this moment.
+ * set, the rest row, the last set's question, and the words for this moment.
  */
 import { h, calculator, stepper, type Child } from './dom';
 import { answering, exerciseOf, hasLoad, loadAt, repsAt, shortSets, singleKey, tickUnsaved, totalSets, WARMUP } from './draft';
@@ -8,6 +8,7 @@ import { alternate, badge, capsules, glyph, mainButton, moreButton, quietButton 
 import type { LiveItem } from './live';
 import { clockText, kg, lastLogged, loadText, numberWord, POSITION_LABEL, POSITION_PCT, shortDid, tissueTags } from './model';
 import { guidance, PER_HAND, warmupText, type Spec } from './spec';
+import { undoSlot } from './undo';
 import type { App, Ctx } from './app';
 
 /** The interface's own line on a last set. It says nothing about effort: the config's rule does. */
@@ -87,10 +88,10 @@ function dose(s: Spec, load: number | null, reps: number | null, onclick?: () =>
 }
 
 /** The rest clock. main.ts keeps the time going; it is absent when nothing was ticked in the last 20 minutes. */
-export function restPill(app: App, now: number): HTMLElement | null {
+export function restRow(app: App, now: number): HTMLElement | null {
   const at = app.draft?.lastTickAt;
   if (!at || now - Date.parse(at) > 20 * 60_000) return null;
-  return h('div', { class: 'restpill', role: 'timer' }, glyph('clock'), 'Resting ', h('b', { class: 'rest-time' }, clockText(now - Date.parse(at))));
+  return h('div', { class: 'restrow' }, undoSlot(true), h('div', { class: 'restpill', role: 'timer' }, glyph('clock'), h('span', { class: 'rest-word' }, 'Resting '), h('b', { class: 'rest-time' }, clockText(now - Date.parse(at)))));
 }
 
 /** Beside a tick the phone has not kept. */
@@ -111,13 +112,14 @@ function setRows(app: App, ctx: Ctx, item: LiveItem, doing: boolean): Child[] {
       continue;
     }
     if (t) {
+      if (doing) out.push(restRow(app, ctx.now()));
       out.push(answerStep(app, ctx, item, i));
       continue;
     }
     const load = loadAt(s, ex, i);
     const reps = repsAt(s, ex, i);
     if (doing && i === ex.sets.length) {
-      out.push(restPill(app, ctx.now()));
+      out.push(restRow(app, ctx.now()));
       out.push(h('div', { class: 'set now' }, h('span', { class: 'dot' }, String(i + 1)), dose(s, load, reps, change, `Set ${i + 1}: `), mainButton('Done', () => ctx.tickTo(item.slot, i), { tick: true, label: `Done: ${item.name}, set ${i + 1}` })));
     } else {
       out.push(h('div', { class: 'set todo' }, h('button', { type: 'button', class: 'dot-btn', 'aria-label': `Tick set ${i + 1}${i > ex.sets.length ? ' and the ones before it' : ''}: ${item.name}`, onclick: () => ctx.tickTo(item.slot, i) }, h('span', { class: 'dot' }, String(i + 1))), dose(s, load, reps, change, `Set ${i + 1}: `)));
@@ -188,11 +190,12 @@ function singleRow(app: App, ctx: Ctx, item: LiveItem, doing: boolean): Child[] 
   const ex = exerciseOf(app.draft, k);
   if (!ex.sets.length) {
     if (!doing) return [h('div', { class: 'set todo' }, h('span', { class: 'dot' }, 'T'), h('span', { class: 'w' }, 'Test single'))];
-    return [restPill(app, ctx.now()), h('div', { class: 'set now' }, h('span', { class: 'dot' }, 'T'), h('span', { class: 'w' }, h('b', {}, 'Test single')), mainButton('Done', () => ctx.tickSingle(item.slot), { tick: true, label: `Done: ${item.name} test single` }))];
+    return [restRow(app, ctx.now()), h('div', { class: 'set now' }, h('span', { class: 'dot' }, 'T'), h('span', { class: 'w' }, h('b', {}, 'Test single')), mainButton('Done', () => ctx.tickSingle(item.slot), { tick: true, label: `Done: ${item.name} test single` }))];
   }
   const a = ex.answer;
   const err = app.errors.get(`answer|${k}`);
   return [
+    doing ? restRow(app, ctx.now()) : null,
     h('div', { class: 'answer', 'data-answer': k },
       h('div', { class: 'ans-head' }, h('span', { class: 'dot' }, 'T'), h('span', { class: 'w' }, h('b', {}, 'Test single')), unsavedMark(app, k, 0)),
       stepper({ label: 'Single', unit: 'kg', value: a.value ?? null, step: 2.5, start: s.load ?? 0, onChange: (x) => ctx.setAnswer(k, { value: x }, false), invalid: err !== undefined && a.value == null }).el,

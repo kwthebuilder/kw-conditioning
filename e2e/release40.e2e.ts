@@ -5,7 +5,7 @@
  * e2e/fixtures/three-blocks.json.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { answer, card, closeSession, dismiss, entries, logJumpTest, open, openDone, openItem, openNames, options, pill, reopenAt, row, sessionSheet, setWeight, sheet, skip, start, stored, switchDay, tab, THREE_BLOCKS, tick, tickAll } from './helpers';
+import { answer, card, closeSession, dismiss, entries, logJumpTest, open, openDone, openItem, openNames, options, pill, reopenAt, row, sessionSheet, setWeight, sheet, skip, start, stored, switchDay, tab, THREE_BLOCKS, tick, tickAll, walk } from './helpers';
 
 const MON = '2026-12-28T18:00:00+08:00'; // week 16, front squat day
 const RDL = 'Romanian deadlift, dumbbells';
@@ -50,7 +50,7 @@ test('ticking a set without Start starts the session; undo takes the start back 
 test('a passed-over warm-up is a dash, is never counted and never blocks finishing', async ({ page }) => {
   await logJumpTest(page);
   expect((await dots(page))[0]).toBe('*warmup:none');
-  await expect(page.locator('.done-row')).toContainText(/^1 done$/);
+  await expect(page.locator('.done-row .t')).toHaveText('1 done');
   await closeSession(page);
   await expect(page.locator('.closing .counts')).toHaveText('1 done · 9 skipped.');
 });
@@ -195,7 +195,7 @@ test('the circle of a later set ticks the ones before it, as one step to undo', 
   const sq = card(page, 'Spanish squat hold');
   await sq.getByRole('button', { name: 'Tick set 3 and the ones before it: Spanish squat hold' }).click();
   await expect(sq.locator('.set.done')).toHaveCount(3);
-  await expect(pill(page)).toHaveText('Undo: Spanish squat hold sets 1 to 3');
+  await expect(pill(page)).toHaveAccessibleName('Undo: Spanish squat hold sets 1 to 3');
   await pill(page).click();
   await expect(sq.locator('.set.done')).toHaveCount(0);
   await openItem(page, 'Front squat');
@@ -257,7 +257,7 @@ test('a finished exercise can be changed from the done row, through the same pre
   await sheet(page).getByRole('button', { name: '3', exact: true }).click();
   await sheet(page).getByRole('button', { name: 'Check the change' }).click();
   await page.getByRole('dialog', { name: 'Check the change' }).getByRole('button', { name: 'Save changes' }).click();
-  await page.locator('.done-row').click();
+  await page.locator('.done-row .open').click();
   await expect(page.locator('[data-done="front_squat"]')).toContainText('3 left');
   expect((await entries(page, 'correction')).length).toBeGreaterThan(0);
 });
@@ -420,57 +420,6 @@ test('the backup is mentioned before starting only when one is set up and failin
 });
 
 // --- sizes, colours, motion -----------------------------------------------
-
-/** Walks Today through its states and sheets, calling `look` in each. */
-async function walk(page: Page, look: (where: string) => Promise<void>): Promise<void> {
-  await look('before');
-  await page.getByRole('button', { name: 'Start', exact: true }).click();
-  await look('warm-up');
-  await page.getByRole('button', { name: 'Done: warm-up' }).click();
-  await tick(page, 'Jump test');
-  await look('jump test');
-  await page.getByRole('button', { name: 'Tendon check not answered' }).click();
-  await look('tendon');
-  await dismiss(page);
-  await card(page, 'Jump test').getByLabel('Jump height, average of 3', { exact: true }).fill('45');
-  await card(page, 'Jump test').getByRole('button', { name: 'Save' }).click();
-  await openItem(page, 'Front squat');
-  await tick(page, 'Front squat');
-  await look('front squat');
-  await tick(page, 'Front squat');
-  await answer(page, 'Front squat', { left: '2', log: false });
-  await look('answer');
-  await card(page, 'Front squat').getByRole('button', { name: 'Log it' }).click();
-  await tick(page, RDL);
-  await tick(page, ABD);
-  await tick(page, RDL);
-  await look('pair');
-  const o = await options(page, ABD);
-  await look('options');
-  for (const r of ['How to do it', 'Change weight or reps', 'Do something else', 'Buzz after a rest', 'Skip it']) {
-    if (!(await o.count())) await options(page, ABD);
-    await sheet(page).getByRole('button', { name: r }).click();
-    await look(r);
-    await dismiss(page);
-  }
-  await page.locator('.done-row').click();
-  await look('done list');
-  await page.locator('[data-done="front_squat"]').click();
-  await look('record');
-  await sheet(page).getByRole('button', { name: 'Change', exact: true }).click();
-  await look('correct');
-  await dismiss(page);
-  await sessionSheet(page);
-  await look('session');
-  await sheet(page).getByRole('button', { name: /^Out of time/ }).click();
-  await sheet(page).getByRole('button', { name: 'Weighted pull-up: keep' }).click();
-  await look('out of time');
-  await dismiss(page);
-  await (await sessionSheet(page)).getByRole('button', { name: /^Close the session/ }).click();
-  await look('close');
-  await sheet(page).getByRole('button', { name: 'Skip the rest and finish' }).click();
-  await look('finished');
-}
 
 for (const [w, h] of [[390, 844], [360, 640]] as const) {
   test(`every tap target is at least 44 px, no text is under 13 px and nothing is cut off, in every state (${w} x ${h})`, async ({ page }) => {

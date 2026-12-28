@@ -8,7 +8,7 @@ import { INITIAL_STATE, PROGRAMME_CONFIG } from '../config/load';
 import type { IsoDate, LiftId, State } from '../config/types';
 import { amend, AmendError, defaultDay, isCarrySlot, planSnapshot, prescribe, programmeWeek, roundLoad, sameTarget, slotOfLog, update } from '../engine';
 import type { AnyLog, BarbellOutcome, CorrectionAction, CorrectionLog, ReplayStep, SessionDay, SessionResult } from '../engine';
-import type { AddView, App, Ctx, Draft, Editing, FinishView, FormValues, LiveView, Screen, TodayState } from './app';
+import type { AddView, App, Ctx, Draft, Editing, FinishView, FormValues, LiveView, Screen, TodayState, Undo } from './app';
 import { exportMarkdown, importMarkdown, localStorageStore, memoryStore, type Store } from '../storage';
 import { checkRepo, pullLatest, pushExport, SyncError, type SyncSettings } from '../storage/sync';
 import { browserDeps, lastBackup, loadSettings, pending, saveSettings, whenText } from './backup';
@@ -16,7 +16,6 @@ import {
   allTicked, buildLog, changeSet, endEarly, exerciseOf, hasLoad, loadAt, needsAnswer, newDraft, parseDraft, pendingWork, singleKey, tickedCount, tickTo, totalSets, withExercise, withoutExercise,
   type Answer, type SessionDraft,
 } from './draft';
-import { glyph } from './components';
 import { liveItems, type LiveItem } from './live';
 import { APP_VERSION } from '../version';
 import { readTextFile, shareOrDownload } from './io';
@@ -54,6 +53,7 @@ import {
   type RecordView,
   type SessionGroup,
 } from './model';
+import { fitUndo } from './undo';
 import { renderApp } from './view';
 
 const cfg = PROGRAMME_CONFIG;
@@ -349,40 +349,30 @@ function ensureBox(): void {
   }
 }
 
-/** The undo pill floats above the tab bar, outside the page, so a redraw cannot restart it. */
-const dock = document.createElement('div');
-dock.className = 'dock';
-document.body.append(dock);
-let pillTimer: ReturnType<typeof setTimeout> | undefined;
+/** Says aloud what can be undone; the capsule itself is drawn with the page (undo.ts). */
+const spoken = document.createElement('div');
+spoken.className = 'vh';
+spoken.setAttribute('role', 'status');
+document.body.append(spoken);
+let undoTimer: ReturnType<typeof setTimeout> | undefined;
 const UNDO_MS = 6_000;
-
-function hidePill(): void {
-  if (pillTimer) clearTimeout(pillTimer);
-  dock.replaceChildren();
-}
 
 const canUndo = (): boolean => app.undo !== null && app.undo.state === app.state;
 
-/** Offers one step back: a pill for 6 seconds, then in the session sheet for as long as nothing else has changed. */
-function offerUndo(label: string, run: () => boolean): void {
-  app.undo = { label, run, state: app.state };
-  // The finished screen shows its "..." only while the sheet behind it has something in it.
-  if (app.screen.kind === 'today' && !document.querySelector('[aria-label="Session options"]')) render();
-  hidePill();
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'undo-pill';
-  b.append(glyph('undo'), `Undo: ${label}`);
-  b.addEventListener('click', undo);
-  const status = document.createElement('div');
-  status.setAttribute('role', 'status');
-  status.append(b);
-  dock.append(status);
-  pillTimer = setTimeout(hidePill, UNDO_MS);
+/** Offers one step back, with the next redraw: in the page for 6 seconds, then in the session sheet for as long as nothing else has changed. */
+function offerUndo(label: string, run: () => boolean, about: 'set' | 'other' = 'other'): void {
+  const u: Undo = { label, run, about, at: Date.now(), faded: false, own: false, state: app.state };
+  app.undo = u;
+  spoken.textContent = `You can undo: ${label}`;
+  if (undoTimer) clearTimeout(undoTimer);
+  undoTimer = setTimeout(() => {
+    u.faded = true;
+    // It fades where it is and keeps its place, so nothing beside it moves.
+    if (app.undo === u) for (const e of document.querySelectorAll('button.undo-cap')) e.classList.add('gone');
+  }, UNDO_MS);
 }
 
 function undo(): void {
-  hidePill();
   const u = app.undo;
   app.undo = null;
   app.sheet = null;
@@ -470,9 +460,9 @@ function logLive(logs: AnyLog[], label: string, back = snapshot()): boolean {
     if (g && g.date < app.today) setCarry(g);
   }
   app.sheet = null;
+  offerUndo(label, back);
   render();
   showNext();
-  offerUndo(label, back);
   return true;
 }
 function withoutSingle(d: SessionDraft, lift: string): SessionDraft {
@@ -520,17 +510,30 @@ function closeForms(): void {
 function showNext(): void {
   if (app.screen.kind !== 'today') return;
   window.scrollTo({ top: 0 });
-  const now = document.querySelector('.live .answer, .live .set.now');
-  if (now && now.getBoundingClientRect().bottom > window.innerHeight - KEPT_CLEAR) {
-    document.querySelector('.live')!.scrollIntoView({ block: 'start' });
-    showDoing();
+  const now = document.querySelector(DOING);
+  if (!now) return;
+  // The row of what is done stays in view if it can: undo sits in it.
+  for (const row of ['.done-row', '.live']) {
+    if (now.getBoundingClientRect().bottom <= clearView()[1]) return;
+    document.querySelector(row)?.scrollIntoView({ block: 'start' });
   }
+  showDoing();
 }
-/** The bottom of the screen is the tab bar's and the undo pill's: index.html keeps the same height as --kept. */
-const KEPT_CLEAR = 162;
-/** After a tick only as much scrolling as it takes to see the next set, clear of the undo pill. */
+const DOING = '.live .answer, .live .set.now';
+/** The part of the screen nothing floats over, from below the status bar to above the tab bar, wherever they are on this phone. */
+function clearView(): [number, number] {
+  return [parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0, (document.querySelector('.tabs')?.getBoundingClientRect().top ?? window.innerHeight) - 12];
+}
+/** After a tick only as much scrolling as it takes to see the next set, with the rest row above it if both fit. */
 function showDoing(): void {
-  document.querySelector('.live .answer, .live .set.now')?.scrollIntoView({ block: 'nearest' });
+  const now = document.querySelector(DOING);
+  if (!now) return;
+  const [from, to] = clearView();
+  const { top, bottom } = now.getBoundingClientRect();
+  const rest = now.previousElementSibling?.matches('.restrow') ? now.previousElementSibling.getBoundingClientRect().top : top;
+  const start = bottom - rest <= to - from ? rest : top;
+  if (start < from || bottom - start > to - from) window.scrollBy({ top: start - from });
+  else if (bottom > to) window.scrollBy({ top: bottom - to });
 }
 
 // ---------------------------------------------------------------------
@@ -589,9 +592,9 @@ function tickSets(slot: string, index: number): void {
     }
     return;
   }
+  offerUndo(label, back, 'set');
   render();
   showDoing();
-  offerUndo(label, back);
 }
 /** The set to tick up to once a first weight has been chosen. */
 let pendingTick: number | null = null;
@@ -619,9 +622,9 @@ function changeDraftSet(slot: string, index: number, v: FormValues, tick: boolea
     if (any) setDraft(withExercise(draft, slot, changeSet(spec, ex, index, chosen)));
     if (!tick) {
       app.focus = { key: now.live.key, open: slot };
+      offerUndo(`${now.item.name} set ${index + 1} change`, back, 'set');
       render();
-      showDoing();
-      return offerUndo(`${now.item.name} set ${index + 1} change`, back);
+      return showDoing();
     }
     app.focus = { key: now.live.key, open: slot };
     if (tick) return tickSets(slot, pendingTick ?? index);
@@ -638,7 +641,7 @@ function setAnswer(slot: string, patch: Answer, redraw: boolean): void {
   if (redraw) {
     render();
     showDoing();
-  } else queueMicrotask(() => { if (dock.childElementCount) showDoing(); }); // the words under the numbers may have grown towards the pill
+  }
 }
 
 /** Write the exercise from its draft. */
@@ -727,13 +730,13 @@ function saveCorrection(note: string): void {
     closeForms();
     // Back to the record after an edit; to History when the session was removed (render finds it gone) or a missed one was added.
     if (editing?.kind === 'add') app.screen = { kind: 'history' };
-    render();
-    if (prevScreen.kind !== 'today') window.scrollTo({ top: 0 });
     offerUndo('the change', () => {
       if (!setState(prev, undo)) return false;
       app.screen = prevScreen;
       return true;
     });
+    render();
+    if (prevScreen.kind !== 'today') window.scrollTo({ top: 0 });
   } catch (e) {
     app.sheet = { kind: 'preview', changes: [], effects: [], error: e instanceof Error ? e.message : String(e) };
     render();
@@ -850,6 +853,7 @@ function goTo(screen: Screen): void {
   app.sheet = null;
   app.lastExport = null;
   app.banner = null;
+  if (app.undo?.faded) app.undo.own = false;
   render();
   window.scrollTo({ top: 0 });
 }
@@ -941,8 +945,8 @@ function render(): void {
       // A started session stays started; its ticks belong to the other day.
       if (d && d.key === live.key) setDraft(d.begunAt === undefined ? null : { v: 1, key: d.key, date: d.date, day, begunAt: d.begunAt, ...(d.warmup ? { warmup: d.warmup } : {}), exercises: {} });
       app.sheet = null;
-      render();
       if (ticked.length || changed.length) offerUndo('switching day', back);
+      render();
     },
     openSheet: (sheet) => {
       if (sheet.kind !== app.sheet?.kind) app.errors.clear();
@@ -954,17 +958,17 @@ function render(): void {
       setDraft(draftFor(live));
       app.focus = null;
       app.lost = null;
+      offerUndo('start', back);
       render();
       window.scrollTo({ top: 0 });
-      offerUndo('start', back);
     },
     tickWarmup: () => {
       const back = snapshot();
       setDraft({ ...draftFor(live), warmup: new Date().toISOString() });
       app.focus = null;
-      render();
-      showDoing();
       offerUndo('warm-up', back);
+      render();
+      showNext();
     },
     tickTo: tickSets,
     tickSingle: (slot) => {
@@ -974,9 +978,9 @@ function render(): void {
       const k = singleKey(slot);
       setDraft(rested(withExercise(d, k, { sets: [{ at, load: null, reps: 1 }] }), slot, at));
       app.focus = { key: live.key, open: slot };
+      offerUndo(`${displayName(slot, cfg)} test single`, back, 'set');
       render();
       showDoing();
-      offerUndo(`${displayName(slot, cfg)} test single`, back);
     },
     logSingle: (slot) => {
       const k = singleKey(slot);
@@ -1002,9 +1006,9 @@ function render(): void {
       app.sheet = null;
       const b = needsAnswer(spec) ? undefined : buildLog(spec, next);
       if (b?.ok) return void logLive([b.log], displayName(slot, cfg), back);
+      offerUndo('stopping there', back, 'set');
       render();
       showDoing();
-      offerUndo('stopping there', back);
     },
     oneMore: (slot) => {
       const d = draftFor(live);
@@ -1190,8 +1194,8 @@ function render(): void {
         app.banner = `Not logged: ${errorText(e)}`;
       }
       app.sheet = null;
-      render();
       offerUndo('the length', back);
+      render();
     },
     skipRest: (slots, reason) => {
       const g = app.sheet?.kind === 'close' ? findSession(app.sheet.id) : undefined;
@@ -1225,8 +1229,8 @@ function render(): void {
       if (again && !recordIn(s, again).rows.some((x) => x.status === 'not_logged')) return finishSession(g, back, s);
       if (!setState(s, () => { app.sheet = { kind: 'close', id: g.id }; ctx.doneFromSheet(slot); })) return;
       if (app.draft) setDraft(withoutExercise(app.draft, slot));
-      render();
       offerUndo(displayName(slot, cfg), back);
+      render();
     },
     backToSession: (slot) => {
       const g = app.sheet?.kind === 'close' ? findSession(app.sheet.id) : undefined;
@@ -1259,8 +1263,8 @@ function render(): void {
         return;
       }
       app.sheet = null;
-      render();
       offerUndo('tendon check', () => setState(prev, undo));
+      render();
     },
     openTm: (lift) => {
       app.sheet = { kind: 'tm', lift };
@@ -1272,8 +1276,8 @@ function render(): void {
         const s = update(app.state, { kind: 'tm_override', date: app.today, lift, tm, ...(note ? { note } : {}) }, cfg).state;
         if (!setState(s, () => ctx.saveTm(lift, tm, note))) return;
         app.sheet = null;
-        render();
         offerUndo(`${displayName(lift, cfg)} estimated max`, () => setState(prev, undo));
+        render();
       } catch (e) {
         app.banner = `Not saved: ${e instanceof Error ? e.message : String(e)}`;
         render();
@@ -1287,8 +1291,8 @@ function render(): void {
       setDraft(null);
       app.focus = null;
       app.sheet = null;
-      render();
       offerUndo('closing', back);
+      render();
     },
     exportNow: () => {
       void (async () => {
@@ -1421,11 +1425,12 @@ function paint(page: HTMLElement): void {
     else {
       if (!was) sheet.parentElement!.classList.add('enter');
       sheet.focus({ preventScroll: true });
-      hidePill();
     }
   }
   sheetShown = name;
+  fitUndo();
 }
+window.addEventListener('resize', fitUndo);
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && (app.sheet || app.edit)) closeSheet();
 });
@@ -1546,16 +1551,16 @@ function finishSession(g: SessionGroup, back: () => boolean, from: State = app.s
   finished(findSession(g.id) ?? g);
   app.sheet = null;
   app.screen = { kind: 'today' };
+  offerUndo('closing the session', back);
   render();
   window.scrollTo({ top: 0 });
-  offerUndo('closing the session', back);
 }
 
 // ---------------------------------------------------------------------
 // rest timer, session clock, screen awake (ui_spec §14.5)
 // ---------------------------------------------------------------------
 
-/** The athlete's own reminder per exercise, in seconds; the programme sets no rests. The pill never shows it. */
+/** The athlete's own reminder per exercise, in seconds; the programme sets no rests. The clock never shows it. */
 function restTarget(slot: string): number {
   return Number(pref(`acro-base-sc/rest/${slot}`) ?? 0) || 0;
 }
@@ -1636,7 +1641,6 @@ function replaceState(s: State, backup = true): boolean {
   setDraft(null);
   app.undo = null;
   app.closing = null;
-  hidePill();
   closeForms();
   app.open.clear();
   app.day = undefined;

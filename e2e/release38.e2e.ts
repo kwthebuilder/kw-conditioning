@@ -83,7 +83,7 @@ test('§37 a held jump shrug: a clean session adds no weight and says so', async
   const sets = await shrug.locator('.set').count();
   await tick(page, 'Jump shrug', sets);
   await shrug.getByRole('button', { name: 'No', exact: true }).click();
-  await page.locator('.done-row').click();
+  await page.locator('.done-row .open').click();
   await expect(sheet(page)).toContainText('Stay at 60 kg. No more weight goes on this lift.');
   expect((await stored(page)).explosive).toMatchObject({ jump_shrug: { load: 60, clean_streak: 0 } });
 });

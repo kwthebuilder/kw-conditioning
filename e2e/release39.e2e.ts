@@ -53,11 +53,12 @@ test('§38 logging opens the next exercise in view, from where the athlete is; a
   await expect(page.locator('.map')).toBeInViewport();
   await expect(page.locator('.done-row')).toContainText('1 done');
   await expect(page.locator('.pip.done')).toHaveCount(1);
-  // On a short screen the open card comes to the top instead.
+  // On a short screen the row of what is done, with undo in it, comes to the top instead.
   await page.setViewportSize({ width: 360, height: 560 });
   await openItem(page, 'Spanish squat hold');
   await inView();
-  expect((await page.locator('.live').boundingBox())!.y).toBeLessThan(80);
+  expect((await page.locator('.done-row').boundingBox())!.y).toBeLessThan(80);
+  expect((await page.locator('.done-row').boundingBox())!.y).toBeGreaterThanOrEqual(0);
   await page.setViewportSize({ width: 390, height: 844 });
   // Undo goes back to where he was.
   await pill(page).click();
@@ -98,20 +99,17 @@ test('§40 done / not-done exercises are finished in one tap, by the last circle
 });
 
 for (const [w, h] of [[390, 844], [360, 640]] as const) {
-  test(`§40 the undo pill never covers the set being done, and sits above the tabs (${w} x ${h})`, async ({ page }) => {
+  test(`§40 undo sits in the rest row, goes after a few seconds without moving anything, and stays in the session sheet (${w} x ${h})`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: h });
     await open(page, MON_28_DEC, THREE_BLOCKS);
     await openItem(page, 'Front squat');
     await tick(page, 'Front squat');
-    const undo = (await pill(page).boundingBox())!;
-    const tabs = (await page.locator('.tabs').boundingBox())!;
-    const now = (await page.locator('.set.now').boundingBox())!;
-    expect(now.y).toBeGreaterThanOrEqual(0);
-    expect(now.y + now.height <= undo.y || now.y >= undo.y + undo.height).toBe(true);
-    expect(undo.y + undo.height).toBeLessThanOrEqual(tabs.y + 1);
-    // It goes by itself; the session sheet still has it.
+    await expect(page.locator('.restrow [data-undo]')).toBeVisible();
+    const place = (): Promise<string> => page.locator('.live .set, .restrow').evaluateAll((e) => e.map((x) => { const r = x.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join(); }).join(' '));
+    const before = await place();
     await page.clock.runFor(6_500);
     await expect(pill(page)).toHaveCount(0);
+    expect(await place()).toBe(before);
     await expect((await sessionSheet(page)).getByRole('button', { name: 'Undo: Front squat set 1' })).toBeVisible();
   });
 }

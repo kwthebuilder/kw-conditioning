@@ -47,7 +47,7 @@
 
 ## 48. Undo, the rest clock, the backup and More
 
-- **Undo** is a pill that floats above the tab bar for 6 seconds. It may lie over the page, but the app scrolls so that it never covers the set being done. After that it stays in the session's "..." sheet until the next change. One step only; it does not survive a reload.
+- **Undo** sits in the page, never over it: in the rest row after a tick, in the done row after anything else, for 6 seconds (`design_scheme_v1_1.md`, "Undo is part of the page"). After that it stays in the session's "..." sheet until the next change. One step only; it does not survive a reload.
 - **The rest clock** shows no target. The athlete's own reminder per exercise ("Buzz after a rest": off, 1:30, 2:00, 3:00) is in the exercise's "..." sheet and works as before.
 - **The backup status** leaves Today. Before a session starts, one line speaks of it only when an automatic backup is set up and failing.
 - **Plan is now More**, with the same content.
@@ -92,7 +92,7 @@ Where this section and §42 to §53 differ, this section holds.
 - **A correction is different** when the entry it would write differs from the entry logged now, in kind or in contents, whatever was touched in the sheet. A skip or a swap turned into a done entry is always different, also with every number as planned. The same kind with the same contents is not: the sheet says "Nothing is different yet." and records nothing. This holds from Today, a record and Edit. An exercise with nothing logged, there or in Add, always has something to save.
 - **A change the phone will not save** changes nothing. The state is stored first and only then used. A sheet, "Not saved", says what happened, to free space and try again, and offers a copy. It covers logging, skipping, closing, undo, corrections, a max set by hand, the tendon check, the length, import and restore. A second try makes one entry.
 - **Ticked sets the phone will not save** stay on screen, each marked "Not saved yet", with a "Try again" above the open exercise. "Not saved" is said once per failure, not once per tap. The app keeps trying by itself and saves everything pending as soon as the phone allows.
-- **The bottom 162 px belong to the tab bar and the undo pill.** The set being done, or its question, is scrolled clear of them. While the pill shows, its strip is opaque from the pill down, with a 24 px fade above it, so no control shows beside it or under it, wherever the page is scrolled.
+- **Only the tab bar and sheets float.** No strip of the screen is reserved for undo. After a tick the app scrolls the set being done, or its question, clear of the tab bar, with the rest row above it where both fit; after a log the done row stays in view where it can. No layout depends on words being a certain width: every state of Today is tested with wider text, larger text and another font.
 - **The done row and the warm-up's dot** open "So far" from the first tick, before anything is in the log.
 - **A pain score above 3:** the flare text shows in full before starting. Once the session is live, and on the finished screen, it is one row under the done row, "You reported tendon pain above 3", which opens the same text, unaltered, in a sheet.
 - **Groups follow their count:** "Pair, alternate these two"; "Group of three, alternate these three".
@@ -109,4 +109,4 @@ Where this section and §42 to §53 differ, this section holds.
 - **A test single logged with the exercise on screen** moves the sets still to do to the new weights. Logging them as shown is not a change from the plan. Until 3.9 the form kept the old weight and the entry recorded a change.
 
 ### Tests
-Unit: `tests/draft.test.ts`, `tests/correct.test.ts`, `tests/tokens.test.ts`. Phone screen: `e2e/release40.e2e.ts`, `e2e/release40b.e2e.ts`; the earlier files take the new steps.
+Unit: `tests/draft.test.ts`, `tests/correct.test.ts`, `tests/tokens.test.ts`. Phone screen: `e2e/release40.e2e.ts`, `release40b`, `release40c` (the reviews' findings) and `release40d` (other text); the earlier files take the new steps.

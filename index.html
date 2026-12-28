@@ -38,8 +38,6 @@
         --next-glyph: #9A6A00;
         --chosen: var(--card);
         --white: #FFFFFF;
-        /* The bottom of the screen: the tab bar, and room for the undo pill above it. */
-        --kept: calc(162px + env(safe-area-inset-bottom, 0px));
         --safe-t: env(safe-area-inset-top, 0px);
         --safe-b: env(safe-area-inset-bottom, 0px);
         color-scheme: light;
@@ -75,14 +73,14 @@
       .k-none { --k: var(--text-2); --kb: var(--fill-2); --kg: var(--text-2); }
 
       * { box-sizing: border-box; }
-      html { -webkit-text-size-adjust: 100%; background: var(--bg); }
+      html { -webkit-text-size-adjust: 100%; background: var(--bg); scroll-padding: calc(12px + var(--safe-t)) 0 calc(96px + var(--safe-b)); }
       html:has(.sheet-wrap) { overflow: hidden; }
       body {
         position: relative;
         margin: 0 auto;
         max-width: 40rem;
         min-height: 100vh;
-        padding: calc(20px + var(--safe-t)) 20px calc(2px + var(--kept));
+        padding: calc(20px + var(--safe-t)) 20px calc(108px + var(--safe-b));
         background: var(--bg);
         color: var(--text);
         font: 400 17px/22px -apple-system, system-ui, "SF Pro Text", sans-serif;
@@ -163,12 +161,27 @@
       .ask + .btn.wide, .about + .btn.wide, .backup-line + .btn.wide { margin-top: 14px; }
 
       /* what is done */
-      .done-row { width: 100%; min-height: 52px; margin-top: 14px; padding: 0 16px; display: flex; align-items: center; gap: 12px; color: var(--text-2); font-size: 15px; line-height: 20px; }
+      .done-row { min-height: 52px; margin-top: 14px; padding: 0 16px 0 0; display: flex; align-items: center; gap: 10px; cursor: pointer; color: var(--text-2); font-size: 15px; line-height: 20px; }
       .badges { flex: 0 1 auto; display: flex; flex-wrap: wrap; gap: 6px; height: 24px; overflow: hidden; }
-      .done-row .t { flex: 1 0 auto; }
+      .done-row .open { flex: 1; min-width: 0; min-height: 52px; padding-left: 16px; display: flex; align-items: center; gap: 12px; }
+      .done-row .badges { min-width: 24px; }
+      .done-row .t { flex: 1 0 auto; max-width: calc(100% - 36px); }
+      .done-row .undo-slot:empty { display: none; }
+
+      /* undo, inside a row that keeps its height */
+      .undo-slot { flex: none; display: flex; }
+      .undo-cap { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px 0 10px; border-radius: 999px; background: var(--fill); color: var(--text); font-size: 15px; line-height: 20px; font-weight: 600; white-space: nowrap; }
+      .undo-cap .g { width: 16px; height: 16px; stroke: var(--text-2); }
+      .undo-cap.brief .what { display: none; }
+      .undo-cap.gone { opacity: 0; visibility: hidden; }
+      .undo-row { margin-top: 14px; }
+      .undo-row + .check-row { margin-top: 8px; }
+      .done-row:has(.undo-cap) .badge:not(:last-child) { display: none; }
+      .restrow { min-height: 44px; display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; align-items: center; gap: 8px; }
+      .restrow .undo-slot { justify-self: start; }
 
       /* the open exercise */
-      .live { margin-top: 14px; padding: 18px 16px 16px; scroll-margin-top: calc(12px + var(--safe-t)); }
+      .live { margin-top: 14px; padding: 18px 16px 16px; }
       .hd { display: flex; align-items: center; gap: 12px; }
       .hd .t { flex: 1; min-width: 0; }
       .hd h2 { font-size: 20px; line-height: 25px; font-weight: 700; }
@@ -201,8 +214,9 @@
       .set.now { background: var(--kb); }
       .set.now .dot, .answer .ans-head .dot { background: var(--k); color: var(--white); }
       .set.now .btn { flex: none; padding: 0 16px 0 12px; }
-      .restpill { justify-self: center; display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px 0 8px; border-radius: 999px; background: var(--fill); font-size: 15px; line-height: 20px; color: var(--text-2); }
-      .restpill b { color: var(--text); }
+      .restpill { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px 0 8px; border-radius: 999px; background: var(--fill); font-size: 15px; line-height: 20px; color: var(--text-2); }
+      .rest-word { min-width: 0; overflow: hidden; white-space: nowrap; }
+      .restpill b { flex: none; color: var(--text); }
       .restpill .g { width: 16px; height: 16px; stroke-width: 1.8; stroke: var(--text-2); }
       .cue { display: flex; gap: 10px; margin-top: 14px; padding: 0 4px; font-size: 15px; line-height: 20px; color: var(--text-2); }
       .cue .g { width: 18px; height: 18px; margin-top: 2px; stroke-width: 1.8; }
@@ -212,8 +226,7 @@
       .pairtag .g { width: 14px; height: 14px; }
 
       /* the last set's question */
-      .answer { border-radius: 16px; padding: 6px 12px 12px; background: var(--kb); display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; scroll-margin: 12px 0 var(--kept); }
-      .set.now { scroll-margin: 12px 0 var(--kept); }
+      .answer { border-radius: 16px; padding: 6px 12px 12px; background: var(--kb); display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
       .ans-head { display: flex; align-items: center; gap: 12px; }
       .q { font-size: 15px; line-height: 20px; font-weight: 600; }
       .answer .preview, .short p { font-size: 15px; line-height: 20px; }
@@ -281,12 +294,7 @@
       ul.plain { padding-left: 18px; font-size: 15px; line-height: 20px; }
       ul.plain li + li { margin-top: 6px; }
 
-      /* undo pill and tab bar: the only things that float */
-      .dock { position: fixed; left: 0; right: 0; bottom: calc(94px + var(--safe-b)); z-index: 9; display: grid; justify-items: center; pointer-events: none; }
-      /* While the pill shows, its strip of the screen is its own: nothing that can be tapped shows beside or under it. */
-      .dock:has(.undo-pill)::before { content: ''; position: fixed; left: 0; right: 0; bottom: 0; height: var(--kept); background: linear-gradient(transparent, var(--bg) 24px); pointer-events: auto; }
-      .undo-pill { position: relative; pointer-events: auto; display: flex; align-items: center; gap: 8px; min-height: 44px; max-width: calc(100vw - 40px); padding: 0 16px 0 12px; border-radius: 999px; background: var(--card); box-shadow: var(--shadow); font-size: 15px; line-height: 20px; font-weight: 600; }
-      .undo-pill .g { width: 18px; height: 18px; stroke: var(--text-2); }
+      /* the tab bar: with sheets, the only thing that floats */
       .tabs { position: fixed; left: 24px; right: 24px; bottom: calc(22px + var(--safe-b)); z-index: 10; max-width: 38rem; height: 62px; margin: 0 auto; padding: 0 6px; border-radius: 31px; background: color-mix(in srgb, var(--card) 95%, transparent); box-shadow: var(--shadow); display: grid; grid-template-columns: repeat(3, 1fr); align-items: center; }
       .tabs button { height: 50px; border-radius: 25px; display: grid; justify-items: center; align-content: center; gap: 3px; font-size: 11px; line-height: 13px; font-weight: 600; color: var(--text-2); }
       .tabs .g { width: 24px; height: 24px; }
@@ -396,10 +404,11 @@
         .btn, .set, .capsules button, .pip { transition: background-color 180ms ease, opacity 180ms ease; }
         .sheet-wrap.enter { animation: dim 180ms ease; }
         .sheet-wrap.enter .sheet { animation: rise 200ms ease; }
-        .undo-pill { animation: rise-little 180ms ease; }
+        .undo-cap { transition: opacity 180ms ease, visibility 180ms ease; }
+        .undo-cap.enter { animation: appear 180ms ease; }
         @keyframes dim { from { background-color: transparent; } }
         @keyframes rise { from { transform: translateY(40px); opacity: 0; } }
-        @keyframes rise-little { from { transform: translateY(8px); opacity: 0; } }
+        @keyframes appear { from { opacity: 0; } }
       }
     </style>
   </head>

@@ -5,7 +5,7 @@
  * each test.
  */
 import { expect, test } from '@playwright/test';
-import { answer, ATHLETE_SHAPED, card, closeSession, dismiss, entries, logJumpTest, open, openDone, openItem, options, row, sessionSheet, sheet, stored, switchDay, tab, tick, tickAll } from './helpers';
+import { answer, ATHLETE_SHAPED, card, closeSession, dismiss, entries, logJumpTest, open, openDone, openItem, options, row, sessionSheet, sheet, stored, switchDay, tab, tick, tickAll, pill } from './helpers';
 
 const MON_19_OCT = '2026-10-19T18:00:00+08:00';
 // Config v1.11 (rationale v3.8): the Day 2 line drops the carry and row first, since Block 2 already runs the upper pair at 2 rounds.
@@ -83,7 +83,7 @@ test('Do something else: one tap picks the swap, the numbers are optional, nothi
   await sheet(page).getByRole('button', { name: 'Chest-supported row' }).click();
   await sheet(page).getByLabel('Weight, optional', { exact: true }).fill('30');
   await sheet(page).getByRole('button', { name: 'Log it' }).click();
-  await expect(page.locator('.undo-pill')).toHaveText('Undo: Weighted pull-up swap');
+  await expect(pill(page)).toHaveAccessibleName('Undo: Weighted pull-up swap');
   const after = await stored(page);
   const swap = after.log.at(-1)!;
   expect(swap.log).toMatchObject({ kind: 'swap', slot: 'pull_up', date: '2026-10-19', to: 'Chest-supported row', load: 30 });

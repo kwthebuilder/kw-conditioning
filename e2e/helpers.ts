@@ -178,7 +178,8 @@ export async function entries(page: Page, kind: string): Promise<Stored['log']> 
   return (await stored(page)).log.filter((e) => e.kind === kind);
 }
 
-export const pill = (page: Page): Locator => page.locator('.undo-pill');
+/** Undo, in whatever row of the page it sits. */
+export const pill = (page: Page): Locator => page.locator('[data-undo]:visible');
 
 /** Log the jump test on Today's session (the front squat day). */
 export async function logJumpTest(page: Page, cm = '45'): Promise<void> {
@@ -186,7 +187,7 @@ export async function logJumpTest(page: Page, cm = '45'): Promise<void> {
   await tick(page, 'Jump test');
   await card(page, 'Jump test').getByLabel('Jump height, average of 3', { exact: true }).fill(cm);
   await card(page, 'Jump test').getByRole('button', { name: 'Save' }).click();
-  await expect(pill(page)).toHaveText('Undo: Jump test');
+  await expect(pill(page)).toHaveAccessibleName('Undo: Jump test');
 }
 
 /** Skip an exercise from its options, with a reason or none. */
@@ -218,7 +219,7 @@ export async function closeSession(page: Page): Promise<void> {
 
 /** The finished exercise's own sheet, from the "5 done" row. */
 export async function openDone(page: Page, slot: string): Promise<Locator> {
-  await page.locator('.done-row').click();
+  await page.locator('.done-row .open').click();
   await page.locator(`[data-done="${slot}"]`).click();
   return sheet(page);
 }
@@ -244,4 +245,55 @@ export async function expectNoNumericDate(page: Page): Promise<void> {
   expect(text).not.toMatch(/\b\d{4}-\d{2}-\d{2}\b/);
   expect(text).not.toMatch(/\b\d{1,2}\/\d{1,2}(\/\d{2,4})?\b/);
   expect(text).not.toMatch(/\b\d{1,2}-\d{1,2}-\d{2,4}\b/);
+}
+
+/** Walks Today through its states and sheets, calling `look` in each. */
+export async function walk(page: Page, look: (where: string) => Promise<void>): Promise<void> {
+  await look('before');
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await look('warm-up');
+  await page.getByRole('button', { name: 'Done: warm-up' }).click();
+  await tick(page, 'Jump test');
+  await look('jump test');
+  await page.getByRole('button', { name: 'Tendon check not answered' }).click();
+  await look('tendon');
+  await dismiss(page);
+  await card(page, 'Jump test').getByLabel('Jump height, average of 3', { exact: true }).fill('45');
+  await card(page, 'Jump test').getByRole('button', { name: 'Save' }).click();
+  await openItem(page, 'Front squat');
+  await tick(page, 'Front squat');
+  await look('front squat');
+  await tick(page, 'Front squat');
+  await answer(page, 'Front squat', { left: '2', log: false });
+  await look('answer');
+  await card(page, 'Front squat').getByRole('button', { name: 'Log it' }).click();
+  await tick(page, 'Romanian deadlift, dumbbells');
+  await tick(page, 'Seated hip abduction');
+  await tick(page, 'Romanian deadlift, dumbbells');
+  await look('pair');
+  const o = await options(page, 'Seated hip abduction');
+  await look('options');
+  for (const r of ['How to do it', 'Change weight or reps', 'Do something else', 'Buzz after a rest', 'Skip it']) {
+    if (!(await o.count())) await options(page, 'Seated hip abduction');
+    await sheet(page).getByRole('button', { name: r }).click();
+    await look(r);
+    await dismiss(page);
+  }
+  await page.locator('.done-row .open').click();
+  await look('done list');
+  await page.locator('[data-done="front_squat"]').click();
+  await look('record');
+  await sheet(page).getByRole('button', { name: 'Change', exact: true }).click();
+  await look('correct');
+  await dismiss(page);
+  await sessionSheet(page);
+  await look('session');
+  await sheet(page).getByRole('button', { name: /^Out of time/ }).click();
+  await sheet(page).getByRole('button', { name: 'Weighted pull-up: keep' }).click();
+  await look('out of time');
+  await dismiss(page);
+  await (await sessionSheet(page)).getByRole('button', { name: /^Close the session/ }).click();
+  await look('close');
+  await sheet(page).getByRole('button', { name: 'Skip the rest and finish' }).click();
+  await look('finished');
 }

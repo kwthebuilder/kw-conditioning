@@ -8,6 +8,7 @@
  */
 import type { App, Ctx, Tab } from './app';
 import { tabBar } from './components';
+import { placeUndo } from './undo';
 import { addSheet, editSheet } from './correct-sheets';
 import { h, type Child } from './dom';
 import { historyScreen, liftScreen } from './history';
@@ -34,6 +35,7 @@ export function renderApp(app: App, ctx: Ctx, appVersion: string): HTMLElement {
   } else if (sc.kind === 'history') [body, tab] = [historyScreen(app, ctx), 'history'];
   else if (sc.kind === 'more') [body, tab] = [moreScreen(app, ctx, appVersion), 'more'];
   else [body, tab] = [todayScreen(app, ctx), 'today'];
+  body = placeUndo(app, ctx, body);
   // A session being edited or added waits under whatever sheet is on top of it.
   const under = app.edit === null ? null : app.edit.kind === 'add' && app.edit.step === 1 ? addSheet : editSheet;
   const sheet = (app.sheet ? anySheet(app, ctx, app.sheet) : null) ?? under?.(app, ctx) ?? null;

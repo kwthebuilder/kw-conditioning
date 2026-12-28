@@ -132,7 +132,7 @@ test.describe('on the front squat day of week 16', () => {
     await dismiss(page);
     // A correction.
     const fix = async (): Promise<Locator> => {
-      await page.locator('.done-row').click();
+      await page.locator('.done-row .open').click();
       await page.locator('[data-done="cmj"]').click();
       await sheet(page).getByRole('button', { name: 'Change', exact: true }).click();
       return sheet(page).getByLabel('Jump height, average of 3', { exact: true });
@@ -309,60 +309,70 @@ test.describe('on the front squat day of week 16', () => {
 
   // --- 5 --------------------------------------------------------------------
 
-  /** What the undo pill gets in the way of: a control of the set being done under or beside it, or any control showing at its height. */
-  const covered = (page: Page): Promise<string[]> =>
+  /** Anything floating that is not the tab bar or a sheet; undo outside its row; a control of the open exercise that cannot be brought clear of the tab bar. */
+  const inTheWay = (page: Page): Promise<string[]> =>
     page.evaluate(() => {
-      const pillBox = document.querySelector('.undo-pill')?.getBoundingClientRect();
-      if (!pillBox) return ['no pill'];
       const out: string[] = [];
-      for (const b of document.querySelectorAll('.live .set.now button, .live .answer button, .live .answer input')) {
+      for (const e of document.querySelectorAll('body *')) {
+        const p = getComputedStyle(e).position;
+        if ((p === 'fixed' || p === 'sticky') && e.getClientRects().length && !e.closest('.tabs, .sheet-wrap')) out.push(`${e.tagName}.${e.className} floats`);
+      }
+      const undos = [...document.querySelectorAll('[data-undo]')].filter((e) => getComputedStyle(e).visibility === 'visible');
+      if (undos.length !== 1) out.push(`${undos.length} undo controls`);
+      for (const u of undos) {
+        const row = u.closest('.restrow, .done-row, .undo-row')?.getBoundingClientRect();
+        const r = u.getBoundingClientRect();
+        if (!row || r.left < row.left - 0.5 || r.right > row.right + 0.5 || r.top < row.top - 0.5 || r.bottom > row.bottom + 0.5) out.push('undo is not inside its row');
+      }
+      const at = window.scrollY;
+      for (const b of document.querySelectorAll('.live button, .live input')) {
+        if (getComputedStyle(b).visibility !== 'visible' || !b.getClientRects().length) continue;
+        b.scrollIntoView({ block: 'nearest' });
         const r = b.getBoundingClientRect();
-        if (r.height && r.bottom > pillBox.top) out.push(`${b.getAttribute('aria-label') ?? b.textContent} reaches ${Math.round(r.bottom)}, the pill starts at ${Math.round(pillBox.top)}`);
+        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        if (r.bottom > document.querySelector('.tabs')!.getBoundingClientRect().top || !(hit && b.contains(hit))) out.push(`${b.getAttribute('aria-label') ?? b.textContent} stays behind something`);
       }
-      for (let y = pillBox.top; y <= pillBox.bottom; y += 6) {
-        for (let x = 2; x < innerWidth; x += 8) {
-          const hit = document.elementFromPoint(x, y)?.closest('main button, main input, main label');
-          if (hit) out.push(`${hit.getAttribute('aria-label') ?? hit.textContent} shows beside the pill`);
-        }
-      }
-      return [...new Set(out)];
+      window.scrollTo(0, at);
+      return out;
     });
 
   for (const [w, h] of [[390, 844], [360, 640]] as const) {
-    test(`5: the undo pill never sits on anything that can be tapped (${w} x ${h})`, async ({ page }) => {
+    test(`5: nothing floats over the page but the tab bar; undo is in its row, and Log it logs at once (${w} x ${h})`, async ({ page }) => {
       await page.setViewportSize({ width: w, height: h });
-      await start(page);
-      expect(await covered(page), 'after the warm-up').toEqual([]);
+      await page.getByRole('button', { name: 'Start', exact: true }).click();
+      await expect(page.locator('.undo-row [data-undo]')).toBeVisible(); // no row to sit in yet
+      expect(await inTheWay(page), 'after Start').toEqual([]);
+      await page.getByRole('button', { name: 'Done: warm-up' }).click();
+      await expect(page.locator('.done-row [data-undo]')).toBeVisible();
+      expect(await inTheWay(page), 'after the warm-up').toEqual([]);
       await openItem(page, FS);
       await tick(page, FS);
-      expect(await covered(page), 'front squat, set 1').toEqual([]);
+      await expect(page.locator('.restrow [data-undo]')).toBeVisible();
+      expect(await inTheWay(page), 'front squat, set 1').toEqual([]);
       await tick(page, FS);
-      expect(await covered(page), 'front squat, the question').toEqual([]);
+      await expect(page.locator('.restrow [data-undo]')).toBeVisible();
       const c = card(page, FS);
       await c.getByRole('group', { name: 'How many reps were left?' }).getByRole('button', { name: '2', exact: true }).click();
-      expect(await covered(page), 'front squat, answered').toEqual([]);
-      // The review's own steps: a tap in the middle of Log it, with the pill still up.
-      const b = (await c.getByRole('button', { name: 'Log it' }).boundingBox())!;
+      expect(await inTheWay(page), 'front squat, answered').toEqual([]);
+      const log = c.getByRole('button', { name: 'Log it' });
+      await log.scrollIntoViewIfNeeded();
+      const b = (await log.boundingBox())!;
       await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
       expect(await last(page, 'barbell')).toMatchObject({ last_set: { reps: 3, rir: 2 } });
-      expect(await covered(page), 'front squat logged').toEqual([]);
-      // A pair with a long name.
-      await openItem(page, RDL);
+      await expect(page.locator('.done-row [data-undo]')).toHaveAccessibleName('Undo: Front squat');
+      expect(await inTheWay(page), 'front squat logged').toEqual([]);
       for (const name of [RDL, 'Seated hip abduction', RDL]) {
         await tick(page, name);
-        expect(await covered(page), `after ${name}`).toEqual([]);
+        expect(await inTheWay(page), `after ${name}`).toEqual([]);
       }
-      // Wherever the page is scrolled to.
-      for (const y of [0, 150, 300, 450, 600, 5000]) {
-        await page.evaluate((to) => window.scrollTo(0, to), y);
-        const beside = (await covered(page)).filter((t) => t.includes('beside'));
-        expect(beside, `scrolled to ${y}`).toEqual([]);
-      }
+      // The capsule undoes; the rest of its row opens the list.
+      await pill(page).click();
+      await expect(card(page, RDL).locator('.set.done')).toHaveCount(1);
     });
   }
 
   for (const day of [1, 2] as const) {
-    test(`5: nor on the question of any exercise at 360 x 640, day ${day}`, async ({ page }) => {
+    test(`5: the same on the question of every exercise at 360 x 640, day ${day}`, async ({ page }) => {
       test.setTimeout(90_000);
       await page.setViewportSize({ width: 360, height: 640 });
       await switchDay(page, day);
@@ -379,7 +389,7 @@ test.describe('on the front squat day of week 16', () => {
         // A first-ever weight is asked for on the way.
         if (await page.getByRole('dialog').count()) await sheet(page).getByRole('button', { name: 'Done' }).click();
         await page.clock.runFor(300);
-        expect(await covered(page), slot).toEqual([]);
+        expect(await inTheWay(page), slot).toEqual([]);
         if (await ex.locator('.answer').count()) {
           await ex.getByRole('button', { name: `Options: ${await ex.getByRole('heading').innerText()}` }).click();
           await sheet(page).getByRole('button', { name: 'Skip it' }).click();
@@ -393,7 +403,7 @@ test.describe('on the front squat day of week 16', () => {
 
   test('6: after only the warm-up, its row and its dot open the list', async ({ page }) => {
     await start(page);
-    await page.locator('.done-row').click();
+    await page.locator('.done-row .open').click();
     await expect(sheet(page, 'So far')).toContainText('Warm-up');
     await dismiss(page);
     const d = (await page.locator('[data-dot="*warmup"]').boundingBox())!;
@@ -437,7 +447,7 @@ test.describe('on the front squat day of week 16', () => {
   test('12: a name keeps its capital after a colon and in a title, and is lower case inside a sentence', async ({ page }) => {
     await openItem(page, RDL);
     await tick(page, RDL);
-    await expect(pill(page)).toHaveText(`Undo: ${RDL} set 1`);
+    await expect(pill(page)).toHaveAccessibleName(`Undo: ${RDL} set 1`);
     await (await options(page, RDL)).getByRole('button', { name: 'Skip it' }).click();
     await expect(sheet(page, `Skip ${RDL}`)).toBeVisible();
     await dismiss(page);
@@ -483,7 +493,7 @@ test.describe('on the front squat day of week 16', () => {
     await sheet(page).getByRole('button', { name: 'Something else' }).click();
     await sheet(page).getByLabel('Name of the exercise').fill(word);
     await sheet(page).getByRole('button', { name: 'Log it' }).click();
-    await page.locator('.done-row').click();
+    await page.locator('.done-row .open').click();
     await expect(sheet(page)).toContainText(word);
     expect(await over()).toEqual([]);
     // Nothing sits on the chevron either.
@@ -747,7 +757,7 @@ test('20: a correction checked with nothing different is not a change', async ({
   await dismiss(page);
   await tickAll(page, FS);
   await answer(page, FS, { left: '2' });
-  await page.locator('.done-row').click();
+  await page.locator('.done-row .open').click();
   await page.locator('[data-done="front_squat"]').click();
   await sheet(page).getByRole('button', { name: 'Change', exact: true }).click();
   await sheet(page).getByRole('button', { name: 'Check the change' }).click();
@@ -783,7 +793,7 @@ test.describe('22: a skipped or swapped exercise can be corrected to done as pla
 
   test('from the done row; and checking the corrected entry again is no change', async ({ page }) => {
     const change = async (slot: string): Promise<void> => {
-      await page.locator('.done-row').click();
+      await page.locator('.done-row .open').click();
       await page.locator(`[data-done="${slot}"]`).click();
       await sheet(page).getByRole('button', { name: 'Change', exact: true }).click();
     };
@@ -793,7 +803,7 @@ test.describe('22: a skipped or swapped exercise can be corrected to done as pla
       await sheet(page, 'Check the change').getByRole('button', { name: 'Save changes' }).click();
     }
     expect(await entriesNow(page)).toMatchObject(expected);
-    await expect(page.locator('.done-row')).toContainText(/^3 done$/);
+    await expect(page.locator('.done-row .t')).toHaveText('3 done');
     await change('jump_shrug');
     await sheet(page).getByRole('button', { name: 'Check the change' }).click();
     await expect(sheet(page)).toContainText('Nothing is different yet.');

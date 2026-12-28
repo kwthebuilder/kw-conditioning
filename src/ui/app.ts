@@ -87,11 +87,19 @@ export type Sheet =
   | { kind: 'swap'; slot: string; to?: string }
   | { kind: 'exercise' | 'howto' | 'skip' | 'reading' | 'buzz' | 'zero' | 'single' | 'item' | 'correct'; slot: string };
 
-/** One step back: the pill above the tab bar, and the session sheet while it still applies. */
+/** One step back: a capsule in the page for a few seconds, and the session sheet while it still applies. */
 export interface Undo {
   label: string;
   /** False when the phone would not save it, so the step can still be taken back. */
   run: () => boolean;
+  /** About one set (it sits beside the rest clock), or about anything else (beside "5 done"). */
+  about: 'set' | 'other';
+  /** When it was offered, so a redraw does not fade it in twice. */
+  at: number;
+  /** Its few seconds are over. */
+  faded: boolean;
+  /** It had no row to sit in, so it is a row of its own. That one stays until the screen changes: going by itself would move the page. */
+  own: boolean;
   /** The state this undo belongs to; if anything else has changed it since, the undo is gone. */
   state: State;
 }

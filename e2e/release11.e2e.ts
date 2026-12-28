@@ -297,7 +297,7 @@ test('14: after closing today: the closing card, the session\'s own list, the ne
   await page.reload();
   await expect(page.locator('.closing')).toBeVisible();
   await expect(page.locator('.set')).toHaveCount(0);
-  await page.locator('.done-row').click();
+  await page.locator('.done-row .open').click();
   await expect(page.locator('[data-done="cmj"]')).toContainText('45 cm');
   await dismiss(page);
   // The front squat was skipped, so the rotation still offers Day 1. No date is given for it.

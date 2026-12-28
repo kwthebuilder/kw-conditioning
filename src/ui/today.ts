@@ -9,6 +9,7 @@ import { exerciseOf, WARMUP } from './draft';
 import { openCard, supportLine } from './exercise';
 import { doingSlot, openItems, type LiveItem } from './live';
 import { clockTime, countsText, displayName, FLARE_PROTOCOL, loadText, midName, noSessionText, prettyDate, weekdayName, type RecordView } from './model';
+import { undoSlot } from './undo';
 import { FLARE_NOTE, FLARE_TITLE, sessionRows } from './sheets';
 import type { App, Ctx } from './app';
 
@@ -52,7 +53,8 @@ function doneRow(ctx: Ctx, done: { slot: string; ok: boolean }[]): HTMLElement |
   const ok = done.filter((d) => d.ok).length;
   const skipped = done.length - ok;
   const text = [ok ? `${ok} done` : '', skipped ? `${skipped} skipped` : ''].filter(Boolean).join(' · ');
-  return h('button', { type: 'button', class: 'card done-row', onclick: () => ctx.openSheet({ kind: 'donelist' }) }, h('span', { class: 'badges' }, ...done.slice(-6).map((d) => badge(d.slot, d.ok ? 'done' : 'none', true))), h('span', { class: 't' }, text), chevron());
+  // The whole row opens the list, except the undo capsule in it.
+  return h('div', { class: 'card done-row', onclick: () => ctx.openSheet({ kind: 'donelist' }) }, h('button', { type: 'button', class: 'open' }, h('span', { class: 'badges' }, ...done.slice(-6).map((d) => badge(d.slot, d.ok ? 'done' : 'none', true))), h('span', { class: 't' }, text)), undoSlot(false), chevron());
 }
 
 // ---------------------------------------------------------------------

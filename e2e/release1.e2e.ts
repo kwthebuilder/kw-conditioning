@@ -21,10 +21,10 @@ test('live session: reps left required, 0 reps asks, skip, undo, finish once', a
   await fs.getByRole('button', { name: 'Log it' }).click();
   await expect(fs.getByText('Choose how many reps were left.')).toBeVisible();
   await answer(page, 'Front squat', { left: '2' });
-  await expect(pill(page)).toHaveText('Undo: Front squat');
+  await expect(pill(page)).toHaveAccessibleName('Undo: Front squat');
   await expect(page.locator('.done-row')).toContainText('1 done');
   // A logged exercise folds into the done row, and reads there as what was lifted.
-  await page.locator('.done-row').click();
+  await page.locator('.done-row .open').click();
   await expect(page.locator('[data-done="front_squat"]')).toContainText('77.5 kg × 7 on the last set, 2 left');
   await dismiss(page);
 

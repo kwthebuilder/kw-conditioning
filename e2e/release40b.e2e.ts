@@ -4,7 +4,7 @@
  * e2e/fixtures/three-blocks.json.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { addJumpTest, askToRemove, correct, dismiss, editSession, entries, line, logJumpTest, open, openAdd, openLine, reopenAt, sheet, stored, tab, THREE_BLOCKS } from './helpers';
+import { addJumpTest, askToRemove, correct, dismiss, editSession, entries, line, logJumpTest, open, openAdd, openLine, reopenAt, sheet, stored, tab, THREE_BLOCKS, pill } from './helpers';
 
 const MON = '2026-12-28T18:00:00+08:00';
 test.beforeEach(async ({ page }) => open(page, MON, THREE_BLOCKS));
@@ -66,7 +66,7 @@ test('one exercise corrected from its own sheet; undo brings the entry back', as
   await sheet(page).getByRole('button', { name: 'Save changes' }).click();
   await expect(line(page, 'front_squat')).toContainText('1 left. An earlier set fell short · changed Mon 28 Dec');
   expect((await entries(page, 'correction')).at(-1)!.log.note).toBe('Counted again');
-  await page.locator('.undo-pill').click();
+  await pill(page).click();
   await expect(line(page, 'front_squat')).toContainText('3 left');
 });
 
@@ -122,7 +122,7 @@ test('removing a session can be undone, back on its record', async ({ page }) =>
   await day(page, 'Thu 24 Dec').click();
   await (await askToRemove(page)).getByRole('button', { name: 'Remove it' }).click();
   await expect(day(page, 'Thu 24 Dec')).toHaveCount(0);
-  await page.locator('.undo-pill').click();
+  await pill(page).click();
   await expect(page.locator('.eyebrow')).toContainText('Thu 24 Dec 2026');
 });
 
