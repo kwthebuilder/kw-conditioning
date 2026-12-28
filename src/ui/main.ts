@@ -6,9 +6,9 @@
  */
 import { INITIAL_STATE, PROGRAMME_CONFIG } from '../config/load';
 import type { IsoDate, LiftId, State } from '../config/types';
-import { amend, AmendError, defaultDay, isCarrySlot, planSnapshot, prescribe, roundLoad, sameTarget, slotOfLog, update } from '../engine';
+import { amend, AmendError, defaultDay, isCarrySlot, planSnapshot, prescribe, programmeWeek, roundLoad, sameTarget, slotOfLog, update } from '../engine';
 import type { AnyLog, BarbellOutcome, CorrectionAction, CorrectionLog, ReplayStep, SessionDay, SessionResult } from '../engine';
-import { WHOLE_SESSION, type AddView, type App, type Ctx, type Draft, type FinishView, type LiveView, type Screen, type TodayState } from './app';
+import type { AddView, App, Ctx, Draft, Editing, FinishView, LiveView, Screen, TodayState } from './app';
 import { exportMarkdown, importMarkdown, localStorageStore, memoryStore, type Store } from '../storage';
 import { checkRepo, pullLatest, pushExport, SyncError, type SyncSettings } from '../storage/sync';
 import { browserDeps, lastBackup, loadSettings, pending, saveSettings, whenText } from './backup';
@@ -125,6 +125,7 @@ const app: App = {
   state: store.load() ?? INITIAL_STATE,
   today: isoToday(),
   screen: { kind: 'today' },
+  edit: null,
   carry: pref(CARRY_KEY),
   startToday: false,
   historyView: 'sessions',
@@ -137,14 +138,10 @@ const app: App = {
   focus: null,
   open: new Set(),
   forms: new Map(),
-  skipOpen: null,
-  swapOpen: null,
-  zeroAsk: null,
   errors: new Map(),
   sheet: null,
   offlineReady: false,
   banner: null,
-  showExport: false,
   lastExport: null,
   backup: { settings: loadSettings(), status: '' },
 };
@@ -449,9 +446,6 @@ function finished(g: SessionGroup): void {
 function closeForms(): void {
   app.forms.clear();
   app.errors.clear();
-  app.skipOpen = null;
-  app.swapOpen = null;
-  app.zeroAsk = null;
   app.lost = null;
 }
 
@@ -630,12 +624,12 @@ function changeLines(actions: CorrectionAction[]): string[] {
   return out;
 }
 
-function previewCorrection(on: IsoDate, actions: CorrectionAction[], changes?: string[]): void {
+function previewCorrection(on: IsoDate, actions: CorrectionAction[], changes?: string[], removing = false): void {
   const correction: CorrectionLog = { kind: 'correction', date: app.today, on, actions };
   try {
     const r = amend(BASE, app.state, correction, cfg);
     pendingCorrection = { correction };
-    app.sheet = { kind: 'preview', changes: changes ?? changeLines(actions), effects: stateDiff(app.state, r.state, cfg, app.today) };
+    app.sheet = { kind: 'preview', changes: changes ?? changeLines(actions), effects: stateDiff(app.state, r.state, cfg, app.today), ...(removing ? { removing } : {}) };
   } catch (e) {
     pendingCorrection = null;
     app.sheet = { kind: 'preview', changes: [], effects: [], error: e instanceof AmendError || e instanceof Error ? e.message : String(e) };
@@ -648,22 +642,21 @@ function saveCorrection(note: string): void {
   const correction: CorrectionLog = { ...pendingCorrection.correction, ...(note ? { note } : {}) };
   const prev = app.state;
   const prevScreen = app.screen;
+  const editing = app.edit;
   try {
     const r = amend(BASE, app.state, correction, cfg);
     pendingCorrection = null;
     app.sheet = null;
-    for (const k of [...app.open]) if (k.startsWith('edit|')) app.open.delete(k);
+    app.edit = null;
     closeForms();
     setState(r.state);
-    // Back to the record after an edit; to History when the session was removed or a missed one was added.
-    const sc = app.screen;
-    if (sc.kind === 'edit') app.screen = findSession(sc.id) ? { kind: 'record', id: sc.id, from: sc.from } : { kind: 'history' };
-    else if (sc.kind === 'add') app.screen = { kind: 'history' };
+    // Back to the record after an edit; to History when the session was removed (render finds it gone) or a missed one was added.
+    if (editing?.kind === 'add') app.screen = { kind: 'history' };
     render();
     if (prevScreen.kind !== 'today') window.scrollTo({ top: 0 });
     offerUndo('the change', () => {
       setState(prev);
-      app.screen = prevScreen.kind === 'edit' ? { kind: 'record', id: prevScreen.id, from: prevScreen.from } : app.screen;
+      app.screen = prevScreen;
     });
   } catch (e) {
     app.sheet = { kind: 'preview', changes: [], effects: [], error: e instanceof Error ? e.message : String(e) };
@@ -683,17 +676,22 @@ function rotationDayOn(date: IsoDate): SessionDay {
   }
 }
 
-function addView(sc: Extract<Screen, { kind: 'add' }>): AddView {
+type Adding = Extract<Editing, { kind: 'add' }>;
+function addView(sc: Adding): AddView {
   const rotationDay = rotationDayOn(sc.date);
   const dayLines = { 1: '', 2: '' } as Record<SessionDay, string>;
   for (const d of [1, 2] as SessionDay[]) {
     if (d === rotationDay) dayLines[d] = `Next in your rotation on ${prettyDate(sc.date)}`;
     else {
       const last = lastSessionOfDay(sessions(), d, sc.date);
-      dayLines[d] = last ? `Your last Day ${d} was ${prettyDate(last.date)}` : `No Day ${d} logged before this date`;
+      dayLines[d] = last ? `Your last was ${prettyDate(last.date)}` : 'None logged before this date';
     }
   }
-  const v: AddView = { rotationDay, dayLines, existing: sessions().filter((g) => g.date === sc.date), firstDate: FIRST_DATE };
+  const at = (d: SessionDay): string => {
+    const s = prescribe(app.state, cfg, sc.date, d);
+    return (s.kind === 'session' && dayName(planSnapshot(s, cfg), cfg)) || `Day ${d}`;
+  };
+  const v: AddView = { rotationDay, dayTitles: { 1: at(1), 2: at(2) }, dayLines, existing: sessions().filter((g) => g.date === sc.date), firstDate: FIRST_DATE };
   if (sc.step === 2) {
     try {
       const s = prescribe(stateAtInsert(BASE, app.state.log, cfg, sc.date), cfg, sc.date, sc.day);
@@ -706,13 +704,65 @@ function addView(sc: Extract<Screen, { kind: 'add' }>): AddView {
 }
 
 function setDrafts(drafts: Draft[]): void {
-  const sc = app.screen;
-  if (sc.kind === 'edit' || sc.kind === 'add') app.screen = { ...sc, drafts };
+  if (app.edit) app.edit = { ...app.edit, drafts };
 }
-function currentDrafts(): Draft[] {
-  const sc = app.screen;
-  return sc.kind === 'edit' || sc.kind === 'add' ? sc.drafts : [];
+const currentDrafts = (): Draft[] => app.edit?.drafts ?? [];
+
+/** The rows of the session being changed or added. */
+function editView(add: AddView | undefined): Ctx['edit'] {
+  const e = app.edit;
+  if (!e) return undefined;
+  if (e.kind === 'edit') {
+    const g = findSession(e.id);
+    if (!g) return undefined;
+    const v = recordOfGroup(g);
+    return { title: titleOf(v), date: g.date, rows: v.rows, drafts: e.drafts };
+  }
+  const plan = add?.plan;
+  const items = plan ? [...(plan.pre.includes('cmj') ? [{ slot: 'cmj', name: 'Jump test', block: 0 }] : []), ...plan.items] : [];
+  return { title: add?.dayTitles[e.day] ?? `Day ${e.day}`, date: e.date, rows: items.map((item) => ({ item, status: 'not_logged' as const, twice: false })), drafts: e.drafts };
 }
+
+/** Asks in a sheet, and waits. Closing the sheet is a no. */
+function ask(title: string, text: string, yes: string, no = 'Cancel'): Promise<boolean> {
+  return new Promise((resolve) => {
+    app.sheet = { kind: 'ask', title, text, yes, no, answer: (ok) => {
+      app.sheet = null;
+      render();
+      resolve(ok);
+    } };
+    render();
+  });
+}
+
+/**
+ * Closes the sheet on top. What is under it, a session being edited or added,
+ * shows again; closing that one asks first if anything would be lost.
+ */
+function closeSheet(): void {
+  const s = app.sheet;
+  if (s?.kind === 'ask') return s.answer(false);
+  pendingCorrection = null;
+  if (s) {
+    if ('slot' in s) for (const k of [...app.forms.keys()]) if (k.endsWith(`|${s.slot}`) && k.startsWith('correct|')) app.forms.delete(k);
+    app.errors.clear();
+    app.sheet = null;
+    return render();
+  }
+  if (!app.edit) return render();
+  if (!app.edit.drafts.length) {
+    app.edit = null;
+    return render();
+  }
+  void ask('Discard the changes?', app.edit.kind === 'add' ? 'What you have entered is not saved.' : 'The changes you have not saved go. The log stays as it is.', 'Discard', 'Keep editing').then((ok) => {
+    if (!ok) return;
+    app.edit = null;
+    closeForms();
+    render();
+  });
+}
+
+const titleOf = (v: RecordView): string => (v.plan && dayName(v.plan, cfg)) || (v.day !== undefined ? `Day ${v.day}` : 'Session');
 
 // ---------------------------------------------------------------------
 // render
@@ -721,6 +771,9 @@ function currentDrafts(): Draft[] {
 /** Move to a screen, from its top. */
 function goTo(screen: Screen): void {
   app.screen = screen;
+  app.edit = null;
+  app.sheet = null;
+  app.lastExport = null;
   app.banner = null;
   render();
   window.scrollTo({ top: 0 });
@@ -738,12 +791,14 @@ function render(): void {
   const cmp = live.session.kind === 'session' && !running ? compared(live) : undefined;
   let record: Ctx['record'];
   const sc = app.screen;
-  if (sc.kind === 'record' || sc.kind === 'edit') {
+  if (sc.kind === 'record') {
     const g = findSession(sc.id);
     if (g) record = { group: g, view: recordOfGroup(g), open: isOpen(g, app.today), from: sc.from };
     else app.screen = { kind: 'history' };
   }
-  const add = app.screen.kind === 'add' ? addView(app.screen) : undefined;
+  const add = app.edit?.kind === 'add' ? addView(app.edit) : undefined;
+  const edit = editView(add);
+  if (!edit) app.edit = null;
   // §20 (ui_spec_v1_4): the tendon question is asked at the start of every session, not the morning after.
   const sessionCheck = (todayState === 'live' || todayState === 'next') && live.session.kind === 'session' && sessionCheckDue(h, live.date) ? live.date : undefined;
   const finishFor = app.sheet?.kind === 'close' ? findSession(app.sheet.id) : done;
@@ -757,18 +812,21 @@ function render(): void {
     ...(unf ? { unfinished: { group: unf, view: recordOfGroup(unf) } } : {}),
     ...(done ? { finished: { group: done, view: recordOfGroup(done) } } : {}),
     running,
-    items,
-    ...(done ? { shown: recordOfGroup(done) } : live.group ? { shown: recordOfGroup(live.group) } : {}),
+    items: app.screen.kind === 'today' ? items : [],
+    ...(record ? { shown: record.view } : done ? { shown: recordOfGroup(done) } : live.group ? { shown: recordOfGroup(live.group) } : {}),
     newSlots: new Set((cmp ?? (live.session.kind === 'session' ? compared(live) : undefined))?.added ?? []),
     ...(cmp && cmp.count ? { changes: cmp } : {}),
     ...(todayState === 'done' ? nextPlanOf(live) : {}),
     dayTitle,
-    titleOf: (v) => (v.plan && dayName(v.plan, cfg)) || (v.day !== undefined ? `Day ${v.day}` : 'Session'),
+    titleOf,
+    leftOpen: (g) => (isOpen(g, app.today) ? 'Still open' : g.start && !g.end ? 'Left open' : ''),
+    held: (slot) => { const from = cfg.slots[slot]?.hold_from_week; return from !== undefined && programmeWeek(cfg, app.today) >= from; },
     dayFacts: dayFacts(),
     eyebrow: (d) => { const c = contextFor(cfg, d); return `${prettyDate(d)}${c.week >= 1 ? ` · Week ${c.week} of ${c.total}` : ''}`; },
     now: () => Date.now(),
     ...(record ? { record } : {}),
     ...(add ? { add } : {}),
+    ...(edit ? { edit } : {}),
     ...(app.state.depth_jump.height_cm != null ? { boxCm: app.state.depth_jump.height_cm } : {}),
     ...(finishFor ? { finishView: finishView(finishFor) } : {}),
     ...(sessionCheck !== undefined ? { sessionCheck } : {}),
@@ -875,7 +933,7 @@ function render(): void {
     undo,
     backUp: () => {
       if (!app.backup.settings) {
-        app.showExport = true;
+        app.sheet = { kind: 'savecopy' };
         render();
         return;
       }
@@ -884,11 +942,7 @@ function render(): void {
     },
     previewCorrection,
     saveCorrection,
-    closeSheet: () => {
-      app.sheet = null;
-      pendingCorrection = null;
-      render();
-    },
+    closeSheet,
     go: (tab) => goTo({ kind: tab }),
     setHistoryView: (v) => {
       app.historyView = v;
@@ -898,145 +952,104 @@ function render(): void {
       const back = app.screen;
       goTo({ kind: 'lift', slot, back });
     },
-    openRecord: (id) => goTo({ kind: 'record', id, from: app.screen.kind === 'today' ? 'today' : app.screen.kind === 'record' ? app.screen.from : 'history' }),
+    openRecord: (id) => {
+      const s = app.screen;
+      goTo({ kind: 'record', id, from: s.kind === 'today' ? 'today' : s.kind === 'record' ? s.from : 'history', ...(s.kind === 'lift' ? { back: s } : {}) });
+    },
     back: () => {
       const s = app.screen;
       if (s.kind === 'lift') goTo(s.back);
-      else if (s.kind === 'record') goTo({ kind: s.from });
+      else if (s.kind === 'record') goTo(s.back ?? { kind: s.from });
     },
     startEdit: () => {
-      const s = app.screen;
-      if (s.kind !== 'record') return;
-      app.screen = { kind: 'edit', id: s.id, from: s.from, drafts: [] };
-      render();
-    },
-    cancelEdit: () => {
-      const s = app.screen;
-      if (s.kind !== 'edit') return;
-      if (s.drafts.length && !window.confirm('Discard the changes you have not saved?')) return;
-      for (const k of [...app.open]) if (k.startsWith('edit|')) app.open.delete(k);
-      app.screen = { kind: 'record', id: s.id, from: s.from };
+      if (app.screen.kind !== 'record') return;
+      app.edit = { kind: 'edit', id: app.screen.id, drafts: [] };
+      app.sheet = null;
       render();
     },
     setDraft: (d) => {
-      setDrafts([...currentDrafts().filter((x) => x.slot !== d.slot && x.slot !== WHOLE_SESSION), d]);
+      setDrafts([...currentDrafts().filter((x) => x.slot !== d.slot), d]);
+      closeForms();
+      app.sheet = null;
       render();
     },
     dropDraft: (slot) => {
       setDrafts(currentDrafts().filter((x) => x.slot !== slot));
+      app.sheet = null;
       render();
     },
     skipLeftInEdit: () => {
-      const s = app.screen;
-      const drafts = currentDrafts();
-      let slots: string[] = [];
-      let date: IsoDate | undefined;
-      if (s.kind === 'edit') {
-        const g = findSession(s.id);
-        if (!g) return;
-        date = g.date;
-        slots = recordOfGroup(g).rows.filter((r) => r.status === 'not_logged').map((r) => r.item.slot);
-      } else if (s.kind === 'add') {
-        const plan = addView(s).plan;
-        if (!plan) return;
-        date = s.date;
-        slots = [...(plan.pre.includes('cmj') ? ['cmj'] : []), ...plan.items.map((i) => i.slot)];
-      }
-      if (date === undefined) return;
-      const on = date;
-      const more = slots.filter((slot) => !drafts.some((d) => d.slot === slot)).map((slot): Draft => {
-        const entry: AnyLog = { kind: 'skip', slot, date: on };
-        return { slot, actions: [{ op: 'insert', entry }], after: entry };
+      if (!edit) return;
+      const more = edit.rows.filter((x) => !x.step && !edit.drafts.some((d) => d.slot === x.item.slot)).map((x): Draft => {
+        const entry: AnyLog = { kind: 'skip', slot: x.item.slot, date: edit.date };
+        return { slot: x.item.slot, actions: [{ op: 'insert', entry }], after: entry };
       });
-      setDrafts([...drafts, ...more]);
+      setDrafts([...edit.drafts, ...more]);
       render();
     },
     removeSession: () => {
-      const s = app.screen;
-      const g = s.kind === 'edit' ? findSession(s.id) : undefined;
-      if (!g) return;
-      setDrafts([{ slot: WHOLE_SESSION, actions: sessionRemoval(g), after: null }]);
-      render();
+      const g = record?.group;
+      if (g) previewCorrection(g.date, sessionRemoval(g), [`${prettyDate(g.date)} · ${titleOf(recordOfGroup(g))}, with everything logged in it`], true);
     },
     reviewEdit: () => {
-      const s = app.screen;
-      const g = s.kind === 'edit' ? findSession(s.id) : undefined;
-      if (s.kind !== 'edit' || !g) return;
-      if (!s.drafts.length) {
-        app.banner = 'No changes yet. Change, add or skip something first.';
-        render();
-        return;
-      }
-      const actions = s.drafts.flatMap((d) => d.actions);
-      const whole = s.drafts.some((d) => d.slot === WHOLE_SESSION);
-      previewCorrection(g.date, actions, whole ? [`${prettyDate(g.date)} · ${g.day !== undefined ? `Day ${g.day}` : 'Session'} removed`] : undefined);
+      if (edit?.drafts.length) previewCorrection(edit.date, edit.drafts.flatMap((d) => d.actions));
     },
     openAdd: () => {
       const date = addDays(app.today, -1) < FIRST_DATE ? app.today : addDays(app.today, -1);
-      app.screen = { kind: 'add', step: 1, date, day: rotationDayOn(date), separate: false, drafts: [] };
-      app.banner = null;
+      app.edit = { kind: 'add', step: 1, date, day: rotationDayOn(date), separate: false, drafts: [] };
+      app.sheet = null;
       render();
-      window.scrollTo({ top: 0 });
     },
     addDate: (date) => {
-      const s = app.screen;
-      if (s.kind !== 'add') return;
+      const s = app.edit;
+      if (s?.kind !== 'add') return;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < FIRST_DATE || date > app.today) {
-        app.screen = { ...s, error: `Choose a day from ${prettyDate(FIRST_DATE)} up to today.` };
+        app.edit = { ...s, error: `Choose a day from ${prettyDate(FIRST_DATE)} up to today.` };
       } else {
         const { error: _drop, ...rest } = s;
         void _drop;
-        app.screen = { ...rest, date, day: rotationDayOn(date), separate: false };
+        app.edit = { ...rest, date, day: rotationDayOn(date), separate: false };
       }
       render();
     },
     addDay: (day) => {
-      const s = app.screen;
-      if (s.kind === 'add') app.screen = { ...s, day };
+      const s = app.edit;
+      if (s?.kind === 'add') app.edit = { ...s, day };
       render();
     },
     addNext: () => {
-      const s = app.screen;
-      if (s.kind !== 'add') return;
-      app.screen = { ...s, step: 2, drafts: [] };
+      const s = app.edit;
+      if (s?.kind !== 'add') return;
+      app.edit = { ...s, step: 2, drafts: [] };
       render();
-      window.scrollTo({ top: 0 });
     },
     addToExisting: (id) => {
-      app.screen = { kind: 'edit', id, from: 'history', drafts: [] };
+      app.screen = { kind: 'record', id, from: 'history' };
+      app.edit = { kind: 'edit', id, drafts: [] };
       render();
-      window.scrollTo({ top: 0 });
     },
     addSeparate: () => {
-      const s = app.screen;
-      if (s.kind === 'add') app.screen = { ...s, separate: true };
+      const s = app.edit;
+      if (s?.kind === 'add') app.edit = { ...s, separate: true };
       render();
     },
     addBack: () => {
-      const s = app.screen;
-      if (s.kind !== 'add') return;
-      if (s.drafts.length && !window.confirm('Discard what you have entered?')) return;
-      app.screen = { ...s, step: 1, drafts: [] };
-      render();
-    },
-    cancelAdd: () => {
-      const s = app.screen;
-      if (s.kind === 'add' && s.drafts.length && !window.confirm('Discard what you have entered?')) return;
-      for (const k of [...app.open]) if (k.startsWith('edit|')) app.open.delete(k);
-      app.screen = { kind: 'history' };
-      app.banner = null;
-      render();
+      const s = app.edit;
+      if (s?.kind !== 'add') return;
+      const back = (): void => {
+        app.edit = { ...s, step: 1, drafts: [] };
+        closeForms();
+        render();
+      };
+      if (!s.drafts.length) return back();
+      void ask('Discard the changes?', 'What you have entered is not saved.', 'Discard', 'Keep editing').then((ok) => ok && back());
     },
     reviewAdd: () => {
-      const s = app.screen;
-      if (s.kind !== 'add') return;
+      const s = app.edit;
+      if (s?.kind !== 'add') return;
       const v = addView(s);
       if (!v.plan) return;
-      if (!s.drafts.length) {
-        app.banner = 'Nothing entered yet. Add or skip something first.';
-        render();
-        return;
-      }
+      if (!s.drafts.length) return;
       // §11A: one correction: the start with the plan as shown, the entries in plan order, then the end.
       const order = ['cmj', ...v.plan.items.map((i) => i.slot)];
       const drafts = [...s.drafts].sort((a, b) => order.indexOf(a.slot) - order.indexOf(b.slot));
@@ -1048,7 +1061,7 @@ function render(): void {
       const skipped = drafts.filter((d) => d.after?.kind === 'skip').length;
       const doneN = drafts.length - skipped;
       const counts = [doneN ? `${doneN} done` : '', skipped ? `${skipped} skipped` : ''].filter(Boolean).join(', ');
-      previewCorrection(s.date, actions, [`${prettyDate(s.date)} · Day ${s.day} added · ${counts}`]);
+      previewCorrection(s.date, actions, [`${prettyDate(s.date)} · ${lower(v.dayTitles[s.day])} added · ${counts}`]);
     },
     carryOn: () => {
       const g = unfinishedGroup();
@@ -1176,15 +1189,6 @@ function render(): void {
       render();
       offerUndo('closing', back);
     },
-    openExport: () => {
-      app.showExport = true;
-      render();
-    },
-    closeExport: () => {
-      app.showExport = false;
-      app.lastExport = null;
-      render();
-    },
     exportNow: () => {
       void (async () => {
         try {
@@ -1192,7 +1196,7 @@ function render(): void {
           const how = await shareOrDownload(file);
           app.lastExport = `${file.filename} ${how === 'shared' ? 'shared' : 'downloaded'}.`;
         } catch (e) {
-          app.banner = `Export failed: ${e instanceof Error ? e.message : String(e)}`;
+          app.sheet = { kind: 'said', title: 'The export failed', text: errorText(e) };
         }
         render();
       })();
@@ -1202,12 +1206,10 @@ function render(): void {
         const text = await readTextFile(file);
         const r = importMarkdown(text);
         if (!r.ok) {
-          app.banner = `Import refused, nothing changed: ${r.reason}`;
-        } else if (window.confirm(`Replace the current state with ${file.name}? This cannot be undone except by importing another file.`)) {
-          replaceState(r.state);
-          app.showExport = false;
-          app.lastExport = null;
+          app.sheet = { kind: 'said', title: 'Nothing was changed', text: `Import refused, nothing changed: ${r.reason}.` };
+          return render();
         }
+        if (await ask('Replace what is on this phone?', `${file.name} takes the place of everything here. This cannot be undone except by importing another file.`, 'Replace it')) replaceState(r.state);
         render();
       })();
     },
@@ -1232,7 +1234,7 @@ function render(): void {
         const here = app.state.log.length;
         if (r?.ok && r.state.log.length > here) {
           const there = r.state.log.length;
-          if (window.confirm(`GitHub already has a backup with ${there} log entries; this phone has ${here}. Restore the backup onto this phone?`)) {
+          if (await ask('Restore the backup?', `GitHub already has a backup with ${there} log entries; this phone has ${here}. Restore the backup onto this phone?`, 'Restore it', 'Do not restore')) {
             replaceState(r.state, false);
             saveSettings(settings);
             app.backup.settings = settings;
@@ -1242,7 +1244,7 @@ function render(): void {
             render();
             return;
           }
-          if (!window.confirm(`Overwrite the GitHub backup (${there} entries) with this phone's ${here}? Older versions stay in the repo's history.`)) {
+          if (!(await ask('Overwrite the backup?', `The GitHub backup has ${there} entries and this phone ${here}. Older versions stay in the repo's history.`, 'Overwrite it'))) {
             setBackupStatus('Backup not set up. Nothing was changed on GitHub or on this phone.');
             return;
           }
@@ -1251,6 +1253,7 @@ function render(): void {
         app.backup.settings = settings;
         backupError = null;
         pending.set(true);
+        app.sheet = null;
         render();
         await runBackup();
       })();
@@ -1277,23 +1280,24 @@ function render(): void {
         }
         const r = importMarkdown(text);
         if (!r.ok) {
-          app.banner = `Restore refused, nothing changed: ${r.reason}`;
-        } else if (window.confirm(`Replace what is on this phone with the backup on GitHub (${r.state.log.length} log entries)?`)) {
+          app.sheet = { kind: 'said', title: 'Nothing was changed', text: `Restore refused, nothing changed: ${r.reason}.` };
+        } else if (await ask('Replace what is on this phone?', `The backup on GitHub has ${r.state.log.length} log entries. It takes the place of everything here.`, 'Replace it')) {
           replaceState(r.state, false);
           pending.set(false);
           lastBackup.set(new Date().toISOString());
-          app.showExport = false;
         }
         render();
         refreshBackupStatus();
       })();
     },
     forgetBackup: () => {
-      if (!window.confirm('Remove the GitHub token from this phone? Automatic backup stops until you paste one again.')) return;
-      saveSettings(null);
-      app.backup.settings = null;
-      backupError = null;
-      render();
+      void ask('Remove the token?', 'Automatic backup stops on this phone until you paste a token again.', 'Remove it', 'Keep it').then((ok) => {
+        if (!ok) return;
+        saveSettings(null);
+        app.backup.settings = null;
+        backupError = null;
+        render();
+      });
     },
   };
   paint(renderApp(app, ctx, APP_VERSION));
@@ -1321,10 +1325,7 @@ function paint(page: HTMLElement): void {
   sheetShown = name;
 }
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || !app.sheet) return;
-  app.sheet = null;
-  pendingCorrection = null;
-  render();
+  if (e.key === 'Escape' && (app.sheet || app.edit)) closeSheet();
 });
 
 /** What differs from the last session of the same day. */
@@ -1573,7 +1574,9 @@ function setBackupStatus(text: string): void {
   for (const el of document.querySelectorAll('.backup-status')) el.textContent = text;
   const line = document.querySelector<HTMLElement>('.backup-line');
   // ui_spec_v1_13.md §48: Today speaks of the backup only when one is set up and failing.
-  if (line) line.hidden = !app.backup.settings || backupError === null;
+  const failing = app.backup.settings !== null && backupError !== null;
+  if (line) line.hidden = !failing;
+  for (const el of document.querySelectorAll<HTMLElement>('.backup-warn')) el.hidden = !failing;
 }
 
 /** One place that decides the status line from the facts. */

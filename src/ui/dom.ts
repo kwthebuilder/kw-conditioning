@@ -84,38 +84,6 @@ export function stepper(opts: {
   return { el, input };
 }
 
-/** A row of buttons, one chosen. Nothing is pre-selected unless `value` is set. */
-export function choices<T extends string | number>(opts: {
-  label: string;
-  options: { value: T; text: string }[];
-  value: T | null;
-  onChange: (v: T) => void;
-  invalid?: boolean;
-}): HTMLElement {
-  const row = h('div', { class: `choices${opts.invalid ? ' missing' : ''}`, role: 'radiogroup', 'aria-label': opts.label });
-  for (const o of opts.options) {
-    const b = h('button', { type: 'button', role: 'radio', 'aria-checked': String(o.value === opts.value), class: o.value === opts.value ? 'on' : '' }, o.text);
-    b.addEventListener('click', () => {
-      for (const x of row.querySelectorAll('button')) {
-        x.classList.remove('on');
-        x.setAttribute('aria-checked', 'false');
-      }
-      b.classList.add('on');
-      b.setAttribute('aria-checked', 'true');
-      row.classList.remove('missing');
-      opts.onChange(o.value);
-    });
-    row.append(b);
-  }
-  return h('div', { class: 'choice-wrap' }, h('span', { class: 'lab' }, opts.label), row);
-}
-
-export function checkbox(label: string, checked: boolean, onChange: (v: boolean) => void): HTMLElement {
-  const box = h('input', { type: 'checkbox', checked });
-  box.addEventListener('change', () => onChange(box.checked));
-  return h('label', { class: 'check' }, box, label);
-}
-
 // ---------------------------------------------------------------------
 // frame-count calculator (no video; the athlete counts frames in a slow-motion clip)
 // ---------------------------------------------------------------------
@@ -156,10 +124,10 @@ function readNum(input: HTMLInputElement): number | null {
 export function calculator(mode: 'height' | 'rsi', onResult: (v: number) => void): HTMLElement {
   const panel = h('div', { class: 'calc' });
   panel.hidden = true;
-  const toggle = h('button', { type: 'button', class: 'subtle', onclick: () => (panel.hidden = !panel.hidden) }, 'Calculate from video');
+  const toggle = h('button', { type: 'button', class: 'btn quiet', onclick: () => (panel.hidden = !panel.hidden) }, 'Calculate from video');
   const fps = num('frames per second', recallFps());
   const out = h('p', { class: 'calc-out' }, 'Count the frames in a slow-motion clip.');
-  const use = h('button', { type: 'button', class: 'primary' }, 'Use');
+  const use = h('button', { type: 'button', class: 'btn main' }, 'Use');
   use.disabled = true;
   const fpsValue = (): number | null => {
     const v = readNum(fps.input);

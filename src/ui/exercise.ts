@@ -66,7 +66,8 @@ export function supportLine(ctx: Ctx, item: LiveItem, full: boolean): string {
     const prev = lastLogged(ctx.history, s.slot, s.date)?.item.log;
     const was = prev && 'load' in prev ? prev.load : undefined;
     if (s.load === null) parts.push(s.hint !== undefined ? `pick a weight, try ${kg(s.hint)} kg` : 'first time, pick a weight');
-    else if (was !== undefined && was !== s.load) parts.push(`${s.load > was ? 'up' : 'down'} from ${loadText(s.slot, was).toLowerCase()}`);
+    // The open card has its last-time chip for that.
+    else if (!full && was !== undefined && was !== s.load) parts.push(`${s.load > was ? 'up' : 'down'} from ${loadText(s.slot, was).toLowerCase()}`);
   }
   if (item.slot === 'cmj') parts.push((ctx.config.text?.cmj_when ?? 'Before the warm-up').toLowerCase());
   if (ctx.newSlots.has(item.slot)) parts.push('new today');

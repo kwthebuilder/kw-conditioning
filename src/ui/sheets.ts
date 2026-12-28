@@ -1,16 +1,18 @@
 /**
  * Everything rare, one decision to a sheet (design_scheme_v1_0.md §7, §8).
  */
-import type { AnyLog, SingleLog, SkipReason } from '../engine';
+import type { AnyLog, SkipReason } from '../engine';
 import type { App, Ctx, FormValues, Sheet } from './app';
-import { capsules, badge, glyph, listRow, mainButton, quietButton, sheetShell } from './components';
-import { calculator, choices, h, stepper, type Child } from './dom';
+import { badge, capsules, glyph, listRow, mainButton, quietButton, sheetShell, tagRow } from './components';
+import { correctSheet, itemSheet, previewSheet, singleSheet, skipEntry, targetOf } from './correct-sheets';
+import { entryFrom, valuesOf } from './correct';
+import { calculator, h, stepper, type Child } from './dom';
 import { answering, exerciseOf, hasLoad, loadAt, repsAt, tickedCount, totalSets } from './draft';
 import { rampText, setsLine } from './exercise';
 import type { LiveItem } from './live';
-import { clockText, didText, displayName, kg, kg1, estimatedMax, loadRange, loadStep, NO_CHANGE, outcomeLine, plannedText, prettyDate, SKIP_LABEL, type RecordRow, type RecordView } from './model';
-import { guidance, PER_HAND, planLine, RIR_OPTIONS, specFromPlan } from './spec';
-import { correctedTags, itemForm, loadTag, mathsToggle, replaceActions } from './view';
+import { clockText, didText, displayName, loadRange, loadStep, NO_CHANGE, outcomeLine, prettyDate, SKIP_LABEL, type RecordRow, type RecordView } from './model';
+import { everythingSheet, saveCopySheet, setupSheet, tmSheet } from './more';
+import { guidance, PER_HAND, planLine, RIR_OPTIONS, type Spec } from './spec';
 
 const REASONS: (SkipReason | undefined)[] = ['time', 'tissue', 'equipment', 'fatigue', 'other', undefined];
 const sub = (t: string): HTMLElement => h('p', { class: 'sub' }, t);
@@ -42,7 +44,7 @@ function sessionSheet(app: App, ctx: Ctx): HTMLElement {
   const running = ctx.todayState === 'live' || live.begun;
   const other = live.day === 1 ? 2 : 1;
   const rows: Child[] = [];
-  if (app.undo && ctx.canUndo) rows.push(listRow({ title: `Undo: ${app.undo.label}`, lead: glyph('undo', 'lead'), onclick: ctx.undo }));
+  rows.push(undoRow(app, ctx));
   if (ctx.todayState === 'live' || ctx.todayState === 'next') rows.push(listRow({ title: 'Out of time', sub: 'Choose what goes and what stays', chev: true, onclick: () => ctx.openSheet({ kind: 'outoftime', drop: [] }) }));
   if (!live.group && ctx.todayState === 'next') rows.push(listRow({ title: `Switch to ${lower(ctx.dayTitle(other))}`, sub: ctx.dayFacts, chev: tickedCount(app.draft) > 0, onclick: () => (tickedCount(app.draft) > 0 ? ctx.openSheet({ kind: 'switch', day: other }) : ctx.setDay(other)) }));
   if (running) rows.push(listRow({ title: 'Close the session', sub: live.group ? 'Finish here, with whatever is left skipped' : 'Nothing is in the log yet, so nothing is kept', chev: live.group !== undefined, onclick: ctx.finish }));
@@ -177,25 +179,25 @@ function changeSheet(app: App, ctx: Ctx, it: LiveItem, sheet: Extract<Sheet, { k
     mainButton(sheet.tick ? 'Done' : 'Save', () => ctx.changeSet(it.slot, i, v, sheet.tick === true), { wide: true, tick: sheet.tick === true }));
 }
 
-function skipSheet(app: App, ctx: Ctx, it: LiveItem): HTMLElement {
-  const ex = exerciseOf(app.draft, it.slot);
-  const n = ex.sets.length;
-  return sheetShell(`Skip ${lower(it.name)}`, ctx.closeSheet,
-    n ? h('div', { class: 'short' }, h('p', {}, `You've ticked ${n} ${n === 1 ? 'set' : 'sets'}. Skipping keeps none of it.`), it.spec!.type === 'fixed' ? null : quietButton('That was my last set', () => ctx.endEarly(it.slot))) : null,
+/** Skipping, live or as a correction. */
+function skipSheet(ctx: Ctx, name: string, ticked: number, stop: (() => void) | null, go: (r?: SkipReason) => void): HTMLElement {
+  return sheetShell(`Skip ${lower(name)}`, ctx.closeSheet,
+    ticked ? h('div', { class: 'short' }, h('p', {}, `You've ticked ${ticked} ${ticked === 1 ? 'set' : 'sets'}. Skipping keeps none of it.`), stop ? quietButton('That was my last set', stop) : null) : null,
     h('p', { class: 'q' }, `Why? ${NO_CHANGE}`),
-    capsules('Why skip it', REASONS.map((r) => ({ value: r ?? 'none', text: r ? SKIP_LABEL[r] : 'No reason' })), (r) => ctx.skip(it.slot, r === 'none' ? undefined : (r as SkipReason)), undefined, true));
+    capsules('Why skip it', REASONS.map((r) => ({ value: r ?? 'none', text: r ? SKIP_LABEL[r] : 'No reason' })), (r) => go(r === 'none' ? undefined : (r as SkipReason)), undefined, true));
 }
 
 const SOMETHING_ELSE = 'Something else';
 
-function swapSheet(app: App, ctx: Ctx, it: LiveItem, sheet: Extract<Sheet, { kind: 'swap' }>): HTMLElement {
-  const s = it.spec!;
-  const slot = it.slot;
+/** Something done in its place, live or as a correction. */
+function swapSheet(app: App, ctx: Ctx, it: { name: string; spec: Spec }, sheet: Extract<Sheet, { kind: 'swap' }>, go: (log: AnyLog) => void): HTMLElement {
+  const s = it.spec;
+  const slot = s.slot;
   const fk = `swap|${slot}`;
   const v = app.forms.get(fk) ?? {};
   app.forms.set(fk, v);
   if (sheet.to === undefined) {
-    const n = exerciseOf(app.draft, slot).sets.length;
+    const n = ctx.edit || !ctx.running ? 0 : exerciseOf(app.draft, slot).sets.length;
     return sheetShell('What did you do instead?', ctx.closeSheet, sub(`In place of ${lower(it.name)}. ${NO_CHANGE}${n ? ` The ${n === 1 ? 'set' : 'sets'} you ticked will be cleared.` : ''}`),
       h('div', { class: 'rows' }, ...[...(ctx.config.slots[slot]?.swaps ?? []), SOMETHING_ELSE].map((o) => listRow({ title: o, chev: true, onclick: () => ctx.openSheet({ kind: 'swap', slot, to: o }) }))));
   }
@@ -213,7 +215,8 @@ function swapSheet(app: App, ctx: Ctx, it: LiveItem, sheet: Extract<Sheet, { kin
         stepper({ label: 'Weight, optional', unit: 'kg', value: v.load ?? null, step: loadStep(slot), start: s.load ?? 0, onChange: (x) => (v.load = x) }).el,
         stepper({ label: 'Sets, optional', value: v.sets ?? null, step: 1, start: s.sets ?? 3, integer: true, onChange: (x) => (v.sets = x) }).el),
       stepper({ label: 'Reps, last set, optional', value: v.reps ?? null, step: 1, start: s.reps ?? s.rep_range?.[0] ?? 1, integer: true, onChange: (x) => (v.reps = x) }).el,
-      choices({ label: 'Reps left, last set, optional', options: RIR_OPTIONS, value: v.rir ?? null, onChange: (x) => (v.rir = x) })),
+      h('p', { class: 'lab' }, 'Reps left, last set, optional'),
+      capsules('Reps left, last set, optional', RIR_OPTIONS, (x) => { v.rir = x; ctx.rerender(); }, v.rir ?? undefined)),
     err ? h('p', { class: 'err', role: 'alert' }, glyph('warn'), err) : null,
     mainButton('Log it', () => {
       const to = typed ? (v.other ?? '').trim() : sheet.to!;
@@ -223,7 +226,7 @@ function swapSheet(app: App, ctx: Ctx, it: LiveItem, sheet: Extract<Sheet, { kin
       if (v.load != null) log.load = v.load;
       if (v.sets != null) log.sets_done = v.sets;
       if (v.reps != null && v.rir != null) log.last_set = { reps: v.reps, rir: v.rir };
-      ctx.swap(log);
+      go(log);
     }, { wide: true }));
 }
 
@@ -238,31 +241,8 @@ function buzzSheet(ctx: Ctx, it: LiveItem): HTMLElement {
   return sheetShell('Buzz after a rest', ctx.closeSheet, sub(`Your own reminder for ${lower(it.name)}, on phones that can vibrate from a web page.`), capsules('Buzz after a rest', [0, 90, 120, 180].map((x) => ({ value: x, text: x ? clockText(x * 1000) : 'Off' })), (x) => ctx.setBuzz(it.slot, x), cur));
 }
 
-function zeroSheet(ctx: Ctx, it: LiveItem): HTMLElement {
-  return sheetShell('0 reps?', ctx.closeSheet, sub("0 reps counts as a failed set and brings the weight down. Didn't do it? Skip it instead."), mainButton('Skip instead', () => ctx.openSheet({ kind: 'skip', slot: it.slot }), { wide: true }), quietButton('Log 0 reps', () => ctx.logIt(it.slot, {}, true), true));
-}
-
-function singleSheet(app: App, ctx: Ctx, it: LiveItem): HTMLElement {
-  const step = it.single!;
-  const log = step.item.log as SingleLog;
-  const fk = `single|${it.slot}`;
-  const v = app.forms.get(fk) ?? { single: log.load, rir: log.rir };
-  app.forms.set(fk, v);
-  const tm = step.explanation.steps.map((x) => x.numbers?.['tm_after']).find((x): x is number => typeof x === 'number');
-  const err = app.errors.get(fk);
-  return sheetShell('Test single', ctx.closeSheet,
-    sub(`${kg(log.load)} kg with ${log.rir} left.${tm !== undefined ? ` Estimated max ${kg1(estimatedMax(tm))} kg.` : ''} Today's sets are worked out from it, so changing it works them out again.`),
-    stepper({ label: 'Single', unit: 'kg', value: v.single ?? null, step: 2.5, start: log.load, onChange: (x) => (v.single = x) }).el,
-    choices({ label: 'Reps left after the single', options: [0, 1, 2, 3].map((x) => ({ value: x, text: String(x) })), value: v.rir ?? null, onChange: (x) => (v.rir = x) }),
-    err ? h('p', { class: 'err', role: 'alert' }, glyph('warn'), err) : null,
-    mainButton('Check the change', () => {
-      if (v.single == null || v.rir == null) {
-        app.errors.set(fk, v.single == null ? 'Enter the weight of the single.' : 'Choose how many reps you had left.');
-        return ctx.rerender();
-      }
-      ctx.previewCorrection(log.date, [{ op: 'replace', target: step.item.origin, entry: { kind: 'single', lift: log.lift, date: log.date, load: v.single, rir: v.rir } }]);
-    }, { wide: true }),
-    quietButton('Remove the single', () => ctx.previewCorrection(log.date, [{ op: 'remove', target: step.item.origin }]), true));
+function zeroSheet(ctx: Ctx, slot: string, anyway: () => void): HTMLElement {
+  return sheetShell('0 reps?', ctx.closeSheet, sub("0 reps counts as a failed set and brings the weight down. Didn't do it? Skip it instead."), mainButton('Skip instead', () => ctx.openSheet({ kind: 'skip', slot }), { wide: true }), quietButton('Log 0 reps', anyway, true));
 }
 
 // ---------------------------------------------------------------------
@@ -281,42 +261,20 @@ function doneSheet(app: App, ctx: Ctx, view: RecordView): HTMLElement {
     ...rows.map((r) => listRow({ title: displayName(r.item.slot, ctx.config), sub: [didText(r.step!.item.log, ctx.config), rowOutcome(r, ctx)].filter(Boolean).join('. ').replace('..', '.'), lead: badge(r.item.slot, rowState(r), true), chev: true, attrs: { 'data-done': r.item.slot }, onclick: () => ctx.openSheet({ kind: 'item', slot: r.item.slot }) }))));
 }
 
-function itemSheet(app: App, ctx: Ctx, r: RecordRow): HTMLElement {
-  const step = r.step!;
-  const log = step.item.log;
-  const line = outcomeLine(step, ctx.config);
-  const it = ctx.items.find((i) => i.slot === r.item.slot);
-  return sheetShell(displayName(r.item.slot, ctx.config), ctx.closeSheet,
-    h('p', { class: 'did' }, didText(log, ctx.config)),
-    sub(`Plan: ${r.item.slot === 'cmj' ? 'average of 3 jumps' : plannedText(r.item)}`),
-    line ? h('p', { class: 'outcome' }, line) : null,
-    h('div', { class: 'tags' }, loadTag(log), ...correctedTags(step)),
-    r.single ? h('p', { class: 'outcome' }, didText(r.single.item.log, ctx.config)) : null,
-    ...mathsToggle(app, ctx, `maths|${r.item.slot}`, step),
-    r.single && it?.single ? quietButton('Change the test single', () => ctx.openSheet({ kind: 'single', slot: r.item.slot }), true) : null,
-    ctx.history.ok ? quietButton('Change', () => ctx.openSheet({ kind: 'edititem', slot: r.item.slot }), true) : null);
+// ---------------------------------------------------------------------
+// History's and a record's "..."
+// ---------------------------------------------------------------------
+
+const undoRow = (app: App, ctx: Ctx): Child => (app.undo && ctx.canUndo ? listRow({ title: `Undo: ${app.undo.label}`, lead: glyph('undo', 'lead'), onclick: ctx.undo }) : null);
+
+function historyOptions(app: App, ctx: Ctx): HTMLElement {
+  return sheetShell('History', ctx.closeSheet, h('div', { class: 'rows' }, undoRow(app, ctx), listRow({ title: 'Add a missed session', sub: "A day you trained but didn't log", chev: true, onclick: ctx.openAdd })));
 }
 
-function editItemSheet(app: App, ctx: Ctx, view: RecordView, r: RecordRow): HTMLElement {
-  const step = r.step!;
-  const slot = r.item.slot;
-  const date = view.date;
-  const live = ctx.items.find((i) => i.slot === slot)?.spec;
-  const spec = specFromPlan(r.item, date, ctx.config);
-  if (live?.box !== undefined) spec.box = live.box;
-  const preview = ctx.previewCorrection;
-  return sheetShell(`Change ${lower(displayName(slot, ctx.config))}`, ctx.closeSheet, sub('What you logged first stays in the log, marked as changed.'),
-    ...itemForm(app, ctx, spec, {
-      key: `change|${date}|${slot}`,
-      initial: step.item.log,
-      submitLabel: 'Check the change',
-      onSubmit: (logs) => preview(date, replaceActions(step, logs)),
-      ...(spec.type === 'cmj' ? {} : {
-        onSkip: (reason?: SkipReason) => preview(date, [{ op: 'replace', target: step.item.origin, entry: { kind: 'skip', slot, date, ...(reason ? { reason } : {}) } }]),
-        onSwap: (log: AnyLog) => preview(date, [{ op: 'replace', target: step.item.origin, entry: log }]),
-      }),
-      onRemove: () => preview(date, [{ op: 'remove', target: step.item.origin }]),
-    }));
+function recordOptions(app: App, ctx: Ctx): HTMLElement {
+  return sheetShell('This session', ctx.closeSheet, h('div', { class: 'rows' }, undoRow(app, ctx),
+    listRow({ title: 'Edit the session', sub: 'Change, add or skip several things at once', chev: true, onclick: ctx.startEdit }),
+    listRow({ title: 'Remove the session', sub: 'You see what that changes first', chev: true, onclick: ctx.removeSession })));
 }
 
 // ---------------------------------------------------------------------
@@ -346,13 +304,27 @@ function lengthSheet(app: App, ctx: Ctx): HTMLElement {
     }, { wide: true }));
 }
 
+const askSheet = (ctx: Ctx, s: Extract<Sheet, { kind: 'ask' }>): HTMLElement => sheetShell(s.title, ctx.closeSheet, sub(s.text), mainButton(s.yes, () => s.answer(true), { wide: true }), quietButton(s.no, () => s.answer(false), true));
+
+/** The tendon question, once the session is live. */
+function checkSheet(ctx: Ctx, date: string): HTMLElement {
+  const prompt = ctx.config.tissue_check?.prompt ?? 'Any tendon pain above 3/10 in the last 48 hours?';
+  return sheetShell(prompt, ctx.closeSheet, capsules(prompt, [{ value: false, text: 'No' }, { value: true, text: 'Yes' }], (yes) => (yes ? ctx.openSheet({ kind: 'tendon', date }) : ctx.saveSessionCheck(date, false)), undefined, true));
+}
+
 /** The sheet for the current choice, or null when what it was about is gone. */
-export function liveSheet(app: App, ctx: Ctx, sheet: Sheet): HTMLElement | null {
-  const it = 'slot' in sheet ? ctx.items.find((i) => i.slot === sheet.slot) : undefined;
-  const open = it?.spec && it.state === 'todo' ? it : undefined;
-  const view = ctx.shown;
-  const row = 'slot' in sheet ? view?.rows.find((r) => r.item.slot === sheet.slot && r.step) : undefined;
+export function anySheet(app: App, ctx: Ctx, sheet: Sheet): HTMLElement | null {
   switch (sheet.kind) {
+    case 'preview': return previewSheet(ctx, sheet);
+    case 'ask': return askSheet(ctx, sheet);
+    case 'said': return sheetShell(sheet.title, ctx.closeSheet, h('p', { class: 'said' }, sheet.text), quietButton('Close', ctx.closeSheet, true));
+    case 'tm': return tmSheet(app, ctx, sheet.lift);
+    case 'history': return historyOptions(app, ctx);
+    case 'recordoptions': return ctx.record ? recordOptions(app, ctx) : null;
+    case 'savecopy': return saveCopySheet(app, ctx);
+    case 'setupbackup': return setupSheet(app, ctx);
+    case 'everything': return everythingSheet(app, ctx);
+    case 'check': return ctx.sessionCheck !== undefined ? checkSheet(ctx, sheet.date) : null;
     case 'session': return ctx.live ? sessionSheet(app, ctx) : null;
     case 'switch': return switchSheet(app, ctx, sheet.day);
     case 'outoftime': return outOfTime(app, ctx, sheet);
@@ -360,20 +332,56 @@ export function liveSheet(app: App, ctx: Ctx, sheet: Sheet): HTMLElement | null 
     case 'differences': return differencesSheet(ctx);
     case 'next': return ctx.nextPlan ? nextSheet(ctx) : null;
     case 'tendon': return tendonSheet(app, ctx, sheet.date);
-    case 'exercise': return open ? exerciseSheet(app, ctx, open) : null;
-    case 'howto': return open ? howSheet(ctx, open) : null;
-    case 'change': return open ? changeSheet(app, ctx, open, sheet) : null;
-    case 'skip': return open ? skipSheet(app, ctx, open) : null;
-    case 'swap': return open ? swapSheet(app, ctx, open, sheet) : null;
-    case 'reading': return open ? readingSheet(app, ctx, open) : null;
-    case 'buzz': return open ? buzzSheet(ctx, open) : null;
-    case 'zero': return open ? zeroSheet(ctx, open) : null;
-    case 'single': return it?.single ? singleSheet(app, ctx, it) : null;
-    case 'donelist': return view ? doneSheet(app, ctx, view) : null;
-    case 'item': return row ? itemSheet(app, ctx, row) : null;
-    case 'edititem': return row && view ? editItemSheet(app, ctx, view, row) : null;
+    case 'donelist': return ctx.shown ? doneSheet(app, ctx, ctx.shown) : null;
     case 'changed': return ctx.finishView ? changedSheet(ctx) : null;
     case 'length': return ctx.finishView ? lengthSheet(app, ctx) : null;
+    default: return exerciseSheets(app, ctx, sheet);
+  }
+}
+
+/** Sheets about one exercise: still to do on Today, else a correction of an entry. */
+function exerciseSheets(app: App, ctx: Ctx, sheet: Extract<Sheet, { slot: string }>): HTMLElement | null {
+  const slot = sheet.slot;
+  const it = ctx.edit ? undefined : ctx.items.find((i) => i.slot === slot && i.spec && i.state === 'todo');
+  if (it) {
+    const ex = exerciseOf(app.draft, slot);
+    switch (sheet.kind) {
+      case 'exercise': return exerciseSheet(app, ctx, it);
+      case 'howto': return howSheet(ctx, it);
+      case 'change': return changeSheet(app, ctx, it, sheet);
+      case 'skip': return skipSheet(ctx, it.name, ex.sets.length, it.spec!.type === 'fixed' ? null : () => ctx.endEarly(slot), (r) => ctx.skip(slot, r));
+      case 'swap': return swapSheet(app, ctx, { name: it.name, spec: it.spec! }, sheet, ctx.swap);
+      case 'reading': return readingSheet(app, ctx, it);
+      case 'buzz': return buzzSheet(ctx, it);
+      case 'zero': return zeroSheet(ctx, slot, () => ctx.logIt(slot, {}, true));
+      case 'single': return it.single ? singleSheet(app, ctx, it.single) : null;
+      default: return null;
+    }
+  }
+  const t = targetOf(ctx, slot);
+  if (!t) return null;
+  switch (sheet.kind) {
+    case 'item': return itemSheet(app, ctx, t, t.row.step ? [tagRow(t.row), maths(app, ctx, t.row)] : []);
+    case 'correct': return correctSheet(app, ctx, t);
+    case 'skip': return skipSheet(ctx, t.name, 0, null, (r) => t.put(skipEntry(t, r)));
+    case 'swap': return swapSheet(app, ctx, t, sheet, t.put);
+    case 'single': return t.row.single ? singleSheet(app, ctx, t.row.single) : null;
+    case 'zero': return zeroSheet(ctx, slot, () => {
+      const init = t.row.step?.item.log;
+      const b = entryFrom(t.spec, app.forms.get(`correct|${slot}`) ?? valuesOf(t.spec, init), init);
+      if (b.ok) t.put(b.log);
+    });
     default: return null;
   }
+}
+
+/** How the engine worked it out, in its own words. */
+function maths(app: App, ctx: Ctx, r: RecordRow): Child {
+  const step = r.step!;
+  if (step.item.log.kind === 'fixed' || step.item.log.kind === 'skip') return null;
+  const lines = step.explanation.steps.map((s) => s.text).filter(Boolean);
+  if (!lines.length) return null;
+  const key = `maths|${r.item.slot}`;
+  const open = app.open.has(key);
+  return h('div', { class: 'maths' }, quietButton(open ? 'Hide the maths' : 'Show the maths', () => { if (open) app.open.delete(key); else app.open.add(key); ctx.rerender(); }, true), open ? h('ul', { class: 'plain steps' }, ...lines.map((x) => h('li', {}, x))) : null);
 }

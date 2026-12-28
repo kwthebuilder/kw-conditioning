@@ -7,7 +7,7 @@ import type { AnyLog, CorrectionAction, PlanItem, PlanSnapshot, ReplayStep, Sess
 import type { SyncSettings } from '../storage/sync';
 import type { Answer, SessionDraft } from './draft';
 import type { Focus, LiveItem } from './live';
-import type { History, RecordView, SessionGroup } from './model';
+import type { History, RecordRow, RecordView, SessionGroup } from './model';
 
 /** Values typed into one item's form; kept across renders (ui_spec §5.7). */
 export interface FormValues {
@@ -47,15 +47,24 @@ export type Tab = 'today' | 'history' | 'more';
 
 export type Screen =
   | { kind: Tab }
-  /** `from`: the tab the back link returns to. */
-  | { kind: 'record'; id: string; from: Tab }
+  /** `from`: the tab it sits in. `back`: where its back link goes, when that is not the tab itself. */
+  | { kind: 'record'; id: string; from: Tab; back?: Screen }
   /** One exercise's whole history (ui §39). */
-  | { kind: 'lift'; slot: string; back: Screen }
-  | { kind: 'edit'; id: string; from: Tab; drafts: Draft[] }
+  | { kind: 'lift'; slot: string; back: Screen };
+
+/** A session being changed or added. Its sheet waits under any other. */
+export type Editing =
+  | { kind: 'edit'; id: string; drafts: Draft[] }
   | { kind: 'add'; step: 1 | 2; date: IsoDate; day: SessionDay; separate: boolean; drafts: Draft[]; error?: string };
 
 export type Sheet =
-  | { kind: 'preview'; changes: string[]; effects: string[]; error?: string }
+  | { kind: 'preview'; changes: string[]; effects: string[]; error?: string; removing?: boolean }
+  /** A yes-or-no question that something waits on. */
+  | { kind: 'ask'; title: string; text: string; yes: string; no: string; answer: (ok: boolean) => void }
+  /** One thing to be told, such as a refused import. */
+  | { kind: 'said'; title: string; text: string }
+  | { kind: 'history' | 'recordoptions' | 'savecopy' | 'setupbackup' | 'everything' }
+  | { kind: 'check'; date: IsoDate }
   | { kind: 'tm'; lift: LiftId }
   /** ui_spec_v1_13.md: what sits behind "...", one decision each. */
   | { kind: 'session' }
@@ -71,7 +80,7 @@ export type Sheet =
   /** `tick`: the set was tapped done before it had a weight, so saving ticks it. */
   | { kind: 'change'; slot: string; index: number; tick?: boolean }
   | { kind: 'swap'; slot: string; to?: string }
-  | { kind: 'exercise' | 'howto' | 'skip' | 'reading' | 'buzz' | 'zero' | 'single' | 'item' | 'edititem'; slot: string };
+  | { kind: 'exercise' | 'howto' | 'skip' | 'reading' | 'buzz' | 'zero' | 'single' | 'item' | 'correct'; slot: string };
 
 /** One step back: the pill above the tab bar, and the session sheet while it still applies. */
 export interface Undo {
@@ -99,6 +108,7 @@ export interface App {
   /** The phone's local date (§9). */
   today: IsoDate;
   screen: Screen;
+  edit: Editing | null;
   /** The day switch for the next session, while nothing is logged (§4.4). */
   day?: SessionDay;
   /** An earlier open session made live: Carry on, or a live session that ran past midnight (§9). */
@@ -122,18 +132,11 @@ export interface App {
   /** Keys of expanded explanations and open forms. */
   open: Set<string>;
   forms: Map<string, FormValues>;
-  /** Key of the item whose skip reasons are showing. */
-  skipOpen: string | null;
-  /** §18 (v1.4): key of the item whose "Swapped to…" choices are showing, and the one picked. */
-  swapOpen: { key: string; to?: string } | null;
-  /** Key of the item asking "0 reps?" */
-  zeroAsk: string | null;
   /** Inline validation message per item key. */
   errors: Map<string, string>;
   sheet: Sheet | null;
   offlineReady: boolean;
   banner: string | null;
-  showExport: boolean;
   lastExport: string | null;
   backup: { settings: SyncSettings | null; status: string };
 }
@@ -167,6 +170,7 @@ export interface AddView {
   /** The plan for the chosen date and day, from the log up to where it will be inserted. */
   plan?: PlanSnapshot;
   rotationDay: SessionDay;
+  dayTitles: Record<SessionDay, string>;
   dayLines: Record<SessionDay, string>;
   /** Sessions already on the chosen date. */
   existing: SessionGroup[];
@@ -201,9 +205,15 @@ export interface Ctx {
   /** "Day 1 was next. Last session: Thu 24 Dec." */
   dayFacts: string;
   eyebrow: (date: IsoDate) => string;
-  now: () => number;  /** The record or edit screen's session. */
+  now: () => number;  /** The record screen's session. */
   record?: { group: SessionGroup; view: RecordView; open: boolean; from: Tab };
   add?: AddView;
+  /** The session being changed or added, as rows. */
+  edit?: { title: string; date: IsoDate; rows: RecordRow[]; drafts: Draft[] };
+  /** "Left open", "Still open", or nothing. */
+  leftOpen: (g: SessionGroup) => string;
+  /** The config holds this exercise's weight on purpose this week. */
+  held: (slot: string) => boolean;
   /** §5.5: the one drop-jump box, from the stored height. */
   boxCm?: number;
   recordOf: (g: SessionGroup) => RecordView;
@@ -243,7 +253,6 @@ export interface Ctx {
   /** The back link of a record or a lift. */
   back: () => void;
   startEdit: () => void;
-  cancelEdit: () => void;
   setDraft: (draft: Draft) => void;
   dropDraft: (slot: string) => void;
   /** ui §40: skip every item of the edited session with nothing logged and no draft. */
@@ -257,7 +266,6 @@ export interface Ctx {
   addToExisting: (id: string) => void;
   addSeparate: () => void;
   addBack: () => void;
-  cancelAdd: () => void;
   reviewAdd: () => void;
   carryOn: () => void;
   closeIt: () => void;
@@ -281,8 +289,6 @@ export interface Ctx {
   /** §20 (v1.4): the session-start question is unanswered for the live session. */
   sessionCheck?: IsoDate;
   saveSessionCheck: (forDate: IsoDate, above: boolean, scores?: { patellar: number; gluteal: number; shoulder: number }) => void;
-  openExport: () => void;
-  closeExport: () => void;
   exportNow: () => void;
   importFile: (file: File) => void;
   saveBackup: (settings: SyncSettings) => void;

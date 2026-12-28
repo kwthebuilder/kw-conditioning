@@ -4,6 +4,7 @@
  */
 import { h, type Child } from './dom';
 import { GLYPHS, kindOf } from './glyphs';
+import { kg, prettyDate, type RecordRow } from './model';
 
 export type When = 'done' | 'now' | 'next' | 'none';
 
@@ -68,4 +69,47 @@ export function tabBar<T extends string>(tabs: [T, string, string][], current: T
     { class: 'tabs', 'aria-label': 'Main' },
     ...tabs.map(([id, text, g]) => h('button', { type: 'button', class: id === current ? 'on' : '', ...(id === current ? { 'aria-current': 'page' } : {}), onclick: () => go(id) }, glyph(g), text)),
   );
+}
+
+export const backLink = (text: string, onclick: () => void): HTMLElement => h('button', { type: 'button', class: 'back', onclick }, text);
+
+/** A yes-or-no fact beside a question, off until it is tapped. */
+export function toggle(text: string, on: boolean, onclick: () => void): HTMLElement {
+  return h('button', { type: 'button', class: `toggle${on ? ' on' : ''}`, 'aria-pressed': String(on), onclick }, h('span', { class: 'tick-box' }, on ? glyph('tick') : null), text);
+}
+
+/** One mark on a strip: a solid dot (done), a pill (doing), a hollow dot (next up) or a dash (skipped, or not logged). */
+export interface Dot {
+  slot: string;
+  group: number;
+  state: 'done' | 'none' | 'now' | 'next';
+}
+export function dotGroups(dots: Dot[]): HTMLElement[] {
+  const groups: HTMLElement[] = [];
+  let g: number | undefined;
+  for (const d of dots) {
+    if (d.group !== g) groups.push(h('span', { class: 'grp' }));
+    g = d.group;
+    groups[groups.length - 1]!.append(h('i', { class: `pip ${d.state} k-${d.state}`, 'data-dot': d.slot }));
+  }
+  return groups;
+}
+/** A strip to look at. The words beside it say the same, so it is hidden from screen readers. */
+export const dotStrip = (dots: Dot[]): HTMLElement => h('span', { class: 'strip', 'aria-hidden': 'true' }, ...dotGroups(dots));
+
+/** What is worth a word beside an entry: heavier or lighter than planned, changed or added later, logged twice. */
+export function tagRow(row: RecordRow): HTMLElement {
+  const step = row.step!;
+  const log = step.item.log;
+  const tags: string[] = [];
+  if ((log.kind === 'barbell' || log.kind === 'rdl' || log.kind === 'slot') && log.override) {
+    const d = (log.kind === 'barbell' ? log.last_set.load : log.load) - log.override.from;
+    if (Math.abs(d) >= 1e-9) tags.push(`${kg(Math.abs(d))} kg ${d > 0 ? 'heavier' : 'lighter'} than planned`);
+  }
+  const c = step.item.corrections.at(-1);
+  if (c) tags.push(`Changed ${prettyDate(c.date)}`);
+  if (step.item.inserted) tags.push(`Added ${prettyDate(step.item.inserted.date)}`);
+  if (row.twice) tags.push('Logged twice');
+  if (row.viaLadder) tags.push('Logged as the drop jump ladder');
+  return h('div', { class: 'tags' }, ...tags.map((t) => h('span', { class: 'tag' }, t)));
 }

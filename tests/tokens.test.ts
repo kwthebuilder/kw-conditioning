@@ -31,11 +31,18 @@ describe('tokens', () => {
     for (const [k, v] of Object.entries(DEEP)) expect(token(css, k), k).toBe(v);
   });
 
-  it('dark tints are the deep shade mixed 30% into the card', () => {
+  it('dark tints are the deep shade mixed into the card: 30%, and 18% for doing (design_scheme_v1_1.md)', () => {
     for (const [k, v] of Object.entries(DEEP)) {
-      const want = over(rgb(v), rgb(SCHEME.dark.card), 0.3);
+      const want = over(rgb(v), rgb(SCHEME.dark.card), k === 'doing' ? 0.18 : 0.3);
       rgb(token(dark, `${k}-tint`)).forEach((x, i) => expect(Math.abs(x - want[i]!), k).toBeLessThanOrEqual(1));
     }
+    const lighter = over(rgb(SCHEME.dark['doing-glyph']), rgb(DEEP.doing), 0.3);
+    rgb(token(dark, 'doing')).forEach((x, i) => expect(Math.abs(x - lighter[i]!)).toBeLessThanOrEqual(1));
+  });
+
+  it('the Done button stands out from its box, light and dark', () => {
+    expect(ratio(rgb(token(css, 'doing')), rgb(token(css, 'doing-tint')))).toBeGreaterThanOrEqual(3);
+    expect(ratio(rgb(token(dark, 'doing')), rgb(token(dark, 'doing-tint')))).toBeGreaterThanOrEqual(3);
   });
 
   it('no colour is written anywhere but in the tokens', () => {
@@ -60,7 +67,7 @@ for (const mode of ['light', 'dark'] as const) {
         ['text-2 on bg', c('text-2'), c('bg')],
         ['text-2 on fill', c('text-2'), fill('fill', 'card')],
         ['doing text on card', c('doing-glyph'), c('card')],
-        ...(['done', 'doing', 'next'] as const).map((k): [string, Rgb, Rgb] => [`white on ${k}`, [255, 255, 255], rgb(DEEP[k])]),
+        ...['done', 'doing', 'next'].map((k): [string, Rgb, Rgb] => [`white on ${k}`, [255, 255, 255], c(k)]),
       ];
       for (const [n, a, b] of pairs) expect(ratio(a, b), n).toBeGreaterThanOrEqual(4.5);
     });

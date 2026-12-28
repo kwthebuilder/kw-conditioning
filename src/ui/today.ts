@@ -3,7 +3,7 @@
  * session live, finished, or waiting for one left open.
  */
 import type { SessionDay } from '../engine';
-import { badge, capsules, chevron, listRow, mainButton, moreButton, notice, quietButton } from './components';
+import { badge, capsules, chevron, dotGroups, listRow, mainButton, moreButton, notice, quietButton, type Dot } from './components';
 import { h, type Child } from './dom';
 import { exerciseOf, WARMUP } from './draft';
 import { openCard, supportLine } from './exercise';
@@ -25,18 +25,9 @@ function head(app: App, ctx: Ctx, title: string, eyebrow: string, live: boolean)
 // the session map
 // ---------------------------------------------------------------------
 
-type Dot = { slot: string; group: number; state: 'done' | 'none' | 'now' | 'next' };
-
 /** One dot per exercise, grouped by the plan's blocks. A tap picks the nearest dot; every exercise also has its own full-size row. */
-function sessionMap(dots: Dot[], minutes: string | null, pick: (slot: string) => void, said: string): HTMLElement {
-  const groups: HTMLElement[] = [];
-  let g = -1;
-  for (const d of dots) {
-    if (d.group !== g) groups.push(h('span', { class: 'grp' }));
-    g = d.group;
-    groups[groups.length - 1]!.append(h('i', { class: `pip ${d.state} k-${d.state}`, 'data-dot': d.slot }));
-  }
-  const map = h('button', { type: 'button', class: 'map', 'aria-label': said }, ...groups);
+export function sessionMap(dots: Dot[], minutes: string | null, pick: (slot: string) => void, said: string): HTMLElement {
+  const map = h('button', { type: 'button', class: 'map', 'aria-label': said }, ...dotGroups(dots));
   map.addEventListener('click', (e) => {
     const all = [...map.querySelectorAll<HTMLElement>('[data-dot]')];
     // From a keyboard there is no point to measure from, so it goes to the open exercise.
@@ -137,8 +128,9 @@ function running(app: App, ctx: Ctx): Child[] {
   const out: Child[] = [];
   out.push(sessionMap(dots, live.stale ? null : live.startedAt ? '' : null, pick, `${doneItems.length} of ${items.length} finished${now ? `. Now: ${now.name}` : ''}. Go to an exercise`));
   if (live.stale) out.push(h('section', { class: 'card ask left-open' }, h('h2', { class: 'ask-q' }, `This has been open since ${at}`), h('p', { class: 'sub' }, "If you're done, close it. You can still fill in what's missing."), quietButton('Close the session', ctx.finish, true)));
-  if (ctx.sessionCheck !== undefined) out.push(checkIn(app, ctx, ctx.sessionCheck));
   out.push(doneRow(ctx, doneItems.filter((i) => !(open.length > 1 && isOpen.has(i.slot))).map((i) => ({ slot: i.slot, ok: i.state !== 'skipped' }))));
+  // Live, the unanswered question steps back to one row, so the set being done leads.
+  if (ctx.sessionCheck !== undefined) out.push(h('div', { class: 'card rows check-row' }, listRow({ title: 'Tendon check not answered', chev: true, onclick: () => ctx.openSheet({ kind: 'check', date: ctx.sessionCheck! }) })));
   if (open.length) out.push(openCard(app, ctx, open, doing));
   const lastOpen = Math.max(...open.map((i) => items.indexOf(i)), -1);
   const waiting = items.filter((i) => i.state === 'todo' && !i.passed && !isOpen.has(i.slot));
