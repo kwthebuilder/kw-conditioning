@@ -3,7 +3,7 @@
  * A.44), on a phone-sized screen. Synthetic data only: the initial state.
  */
 import { expect, test } from '@playwright/test';
-import { answer, card, item, more, open, openItem, options, reopenAt, sheet as dialog, stored, switchDay, tab, tick, tickAll } from './helpers';
+import { answer, card, correct, editSession, line, more, open, openItem, options, reopenAt, saveChanges, sheet as dialog, stored, switchDay, tab, tick, tickAll } from './helpers';
 
 const singleGroup = 'Reps left after the single';
 
@@ -31,7 +31,7 @@ test('§32 the test single asks for reps left, and a logged single can be change
   await expect(dl.getByRole('button', { name: 'Done: Deadlift, set 1' })).toBeVisible();
   await rec.getByRole('button').click();
   await expect(dialog(page)).toContainText('Estimated max');
-  await dialog(page).getByRole('radio', { name: '2' }).click();
+  await dialog(page).getByRole('button', { name: '2', exact: true }).click();
   await dialog(page).getByRole('button', { name: 'Check the change' }).click();
   await page.getByRole('dialog', { name: 'Check the change' }).getByRole('button', { name: 'Save changes' }).click();
   s = await stored(page);
@@ -73,9 +73,11 @@ test('§33 the estimated max is the headline; setting it by hand stores 90% as t
   await open(page, '2026-11-16T18:00:00+08:00');
   // Nothing is logged yet, so the max opens from More.
   await tab(page, 'More');
-  const chip = page.getByRole('button', { name: /Front squat estimated max/ });
+  const chip = page.getByRole('button', { name: /^Front squat/ });
   await expect(chip).toContainText('102.2 kg');
   await chip.click();
+  await expect(page.locator('.lift-now')).toHaveText('102.2 kgestimated max');
+  await page.getByRole('button', { name: /^What this max means/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Front squat estimated max' });
   await expect(sheet.locator('.big')).toHaveText('102.2');
   await expect(sheet).toContainText('Your weights come from 90% of it: 92.0 kg, your training max.');
@@ -104,14 +106,12 @@ test('§32 a past session: the test single can be changed in Edit', async ({ pag
   await reopenAt(page, '2026-11-16T18:00:00+08:00');
   await tab(page, 'History');
   await page.getByRole('button', { name: /Thu 12 Nov/ }).first().click();
-  await page.getByRole('button', { name: 'Edit session' }).click();
-  const row = item(page, 'Deadlift');
-  await row.getByRole('button', { name: 'Change single' }).click();
-  await row.getByLabel(singleGroup).getByRole('radio', { name: '0' }).click();
-  await row.getByRole('button', { name: 'Check the change' }).click();
-  await expect(row).toContainText(`The test single will read: Test single ${single.load} kg, 0 left`);
-  await page.getByRole('button', { name: /Check changes/ }).click();
-  await page.getByRole('dialog', { name: 'Check the change' }).getByRole('button', { name: 'Save changes' }).click();
+  await editSession(page);
+  await (await correct(page, 'deadlift')).getByRole('button', { name: /^Change the test single/ }).click();
+  await dialog(page, 'Test single').getByRole('button', { name: '0', exact: true }).click();
+  await dialog(page).getByRole('button', { name: 'Keep this change' }).click();
+  await expect(line(dialog(page), 'deadlift')).toContainText(`Test single: will read: Test single ${single.load} kg, 0 left`);
+  await saveChanges(page);
   const after = await stored(page);
   const fixed = after.log.filter((e) => e.kind === 'correction').pop()!.log as { actions: { op: string; entry?: { rir: number } }[] };
   expect(fixed.actions.some((a) => a.op === 'replace' && a.entry?.rir === 0)).toBe(true);

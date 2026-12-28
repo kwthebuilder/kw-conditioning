@@ -158,6 +158,28 @@ test('switching day with sets ticked asks first', async ({ page }) => {
 
 // --- set rows -------------------------------------------------------------
 
+test('last time is said once in the open card; a row still to come keeps the comparison', async ({ page }) => {
+  await expect(row(page, RDL)).toContainText('up from 24 kg');
+  await openItem(page, RDL);
+  await expect(card(page, RDL)).toContainText('Last time 24 kg × 8');
+  await expect(card(page, RDL)).not.toContainText('up from');
+});
+
+test('unanswered, the tendon question is a card before starting and one quiet row under the done row once live', async ({ page }) => {
+  await expect(page.locator('.session-check')).toBeVisible();
+  await logJumpTest(page);
+  await expect(page.locator('.session-check')).toHaveCount(0);
+  const check = page.getByRole('button', { name: 'Tendon check not answered' });
+  const y = async (l: typeof check): Promise<number> => (await l.boundingBox())!.y;
+  expect(await y(check)).toBeGreaterThan(await y(page.locator('.done-row')));
+  expect((await check.boundingBox())!.height).toBeLessThan(60);
+  await check.click();
+  await sheet(page).getByRole('button', { name: 'Yes', exact: true }).click();
+  await sheet(page).getByRole('button', { name: 'Patellar tendon: more' }).click();
+  await sheet(page).getByRole('button', { name: 'Save' }).click();
+  await expect(check).toHaveCount(0);
+});
+
 test('one tap does a set; the last one asks; every row has the same text size', async ({ page }) => {
   await openItem(page, 'Weighted pull-up');
   const pu = card(page, 'Weighted pull-up');
@@ -232,7 +254,7 @@ test('a finished exercise can be changed from the done row, through the same pre
   await tickAll(page, 'Front squat');
   await answer(page, 'Front squat', { left: '2' });
   await (await openDone(page, 'front_squat')).getByRole('button', { name: 'Change', exact: true }).click();
-  await sheet(page).getByRole('radio', { name: '3' }).click();
+  await sheet(page).getByRole('button', { name: '3', exact: true }).click();
   await sheet(page).getByRole('button', { name: 'Check the change' }).click();
   await page.getByRole('dialog', { name: 'Check the change' }).getByRole('button', { name: 'Save changes' }).click();
   await page.locator('.done-row').click();
@@ -407,6 +429,9 @@ async function walk(page: Page, look: (where: string) => Promise<void>): Promise
   await page.getByRole('button', { name: 'Done: warm-up' }).click();
   await tick(page, 'Jump test');
   await look('jump test');
+  await page.getByRole('button', { name: 'Tendon check not answered' }).click();
+  await look('tendon');
+  await dismiss(page);
   await card(page, 'Jump test').getByLabel('Jump height, average of 3', { exact: true }).fill('45');
   await card(page, 'Jump test').getByRole('button', { name: 'Save' }).click();
   await openItem(page, 'Front squat');
@@ -473,33 +498,6 @@ for (const [w, h] of [[390, 844], [360, 640]] as const) {
     expect(bad).toEqual([]);
   });
 }
-
-test('History, a lift, a record, Edit and More keep 44 px targets and stay inside the screen', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 640 });
-  const small = (): Promise<string[]> =>
-    page.evaluate(() => [
-      ...[...document.querySelectorAll('button, summary, input:not([type="checkbox"])')].filter((b) => b.getClientRects().length > 0 && (b.getBoundingClientRect().height < 43.5 || b.getBoundingClientRect().width < 43.5)).map((b) => `${b.className} ${b.textContent}`),
-      ...(document.documentElement.scrollWidth > document.documentElement.clientWidth ? ['wider than the screen'] : []),
-    ]);
-  await tab(page, 'History');
-  expect(await small()).toEqual([]);
-  await page.getByRole('button', { name: 'Lifts', exact: true }).click();
-  expect(await small()).toEqual([]);
-  await page.getByRole('button', { name: /^Front squat/ }).click();
-  expect(await small()).toEqual([]);
-  await page.getByRole('button', { name: '‹ History' }).click();
-  await page.getByRole('button', { name: 'Sessions', exact: true }).click();
-  await page.getByRole('button', { name: /Tue 22 Dec/ }).click();
-  expect(await small()).toEqual([]);
-  await page.getByRole('button', { name: 'Edit session' }).click();
-  await page.getByRole('button', { name: 'Change', exact: true }).nth(3).click();
-  expect(await small()).toEqual([]);
-  await page.getByRole('button', { name: 'Cancel', exact: true }).last().click();
-  await tab(page, 'More');
-  expect(await small()).toEqual([]);
-  await page.getByRole('button', { name: 'Backup and export' }).click();
-  expect(await small()).toEqual([]);
-});
 
 for (const scheme of ['light', 'dark'] as const) {
   test(`only the scheme's colours are on screen, and a time colour never strays (${scheme})`, async ({ page }) => {

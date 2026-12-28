@@ -25,8 +25,8 @@ test('§24 the finished screen asks the session length and saves it as a record'
 test('§23 the card of maxes reads Block 2 in its own terms', async ({ page }) => {
   await open(page, '2026-11-09T18:00:00+08:00', ATHLETE_SHAPED);
   await tab(page, 'More');
-  const line = page.locator('.plan-now');
-  await expect(line).toContainText(/Front squat estimated max\s*Next time: test single, then 3 × 2 at/); // config v1.10: 3 heavy doubles
+  const line = page.locator('[data-card="Your numbers"]');
+  await expect(line).toContainText(/Front squat\s*Estimated max\. Next time: test single, then 3 × 2 at/); // config v1.10: 3 heavy doubles
   await expect(line).not.toContainText('heavy week');
 });
 

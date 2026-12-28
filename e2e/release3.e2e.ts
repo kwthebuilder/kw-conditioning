@@ -17,9 +17,11 @@ test('the session-start tendon question: one tap for No, never blocks logging', 
   await expect(check).toContainText('Any tendon pain above 3/10 in the last 48 hours?');
   // It does not block: the jump test logs with the question still open.
   await logJumpTest(page);
-  await expect(page.locator('.session-check')).toBeVisible();
-  await check.getByRole('button', { name: 'No', exact: true }).click();
+  // Live, it steps back to one row, which opens it.
   await expect(page.locator('.session-check')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Tendon check not answered' }).click();
+  await sheet(page).getByRole('button', { name: 'No', exact: true }).click();
+  await expect(page.getByText('Tendon check not answered')).toHaveCount(0);
   const tc = (await entries(page, 'tissue_check')).at(-1)!;
   expect(tc.log).toMatchObject({ kind: 'tissue_check', date: '2026-10-19', for_date: '2026-10-19', above_3: false, scores: {} });
   // The morning-after card is gone: the next day shows no check-in card.
@@ -149,8 +151,7 @@ test('the export lists a swap and a phase-start test in plain words', async ({ p
   await sheet(page).getByRole('button', { name: 'Skater bound' }).click();
   await sheet(page).getByRole('button', { name: 'Log it' }).click();
   await tab(page, 'More');
-  await page.getByRole('button', { name: 'Backup and export' }).click();
-  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export log' }).click()]);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /^Export a copy/ }).click()]);
   const text = await (await import('node:fs/promises' as string)).readFile(await download.path(), 'utf8') as string;
   expect(text).toContain('- 2026-11-09 Phase-start test: best reactive strength index 2.10');
   expect(text).toContain('- 2026-11-09 Depth jump: swapped to Skater bound');

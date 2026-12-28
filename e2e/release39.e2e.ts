@@ -5,7 +5,7 @@
  * (e2e/fixtures/three-blocks.json) or the initial state.
  */
 import { expect, test } from '@playwright/test';
-import { answer, card, dismiss, entries, exerciseNames, expectNoNumericDate, item, logJumpTest, open, openDone, openItem, openNames, options, pill, reopenAt, row, sessionSheet, setWeight, sheet as dialog, skipNext, stored, switchDay, tab, THREE_BLOCKS, tick, tickAll } from './helpers';
+import { answer, card, dismiss, entries, exerciseNames, expectNoNumericDate, line, logJumpTest, open, openAdd, openDone, openItem, openNames, options, pill, reopenAt, row, saveChanges, sessionSheet, setWeight, sheet as dialog, skipNext, stored, switchDay, tab, THREE_BLOCKS, tick, tickAll } from './helpers';
 
 const MON_28_DEC = '2026-12-28T18:00:00+08:00'; // week 16, Day 1 next
 const THU_31_DEC = '2026-12-31T18:00:00+08:00';
@@ -191,15 +191,14 @@ test('§40 with everything logged, the session has finished itself', async ({ pa
 test('§40 catching up later: Done on the line, and one tap skips what is left', async ({ page }) => {
   await open(page, '2026-12-26T10:00:00+08:00', THREE_BLOCKS);
   await tab(page, 'History');
-  await page.getByRole('button', { name: 'Add a missed session' }).click();
-  await page.getByRole('radio', { name: /Day 1/ }).click();
+  await openAdd(page);
+  await page.getByRole('radio', { name: /Front squat day/ }).click();
   await page.getByRole('button', { name: 'Next: enter what you did' }).click();
   await page.getByRole('button', { name: 'Done: Drop jump' }).click();
-  await expect(item(page, 'Drop jump')).toContainText('Will read: Done');
+  await expect(line(page, 'depth_jump')).toContainText('Will read: Done');
   await page.getByRole('button', { name: /^Skip the \d+ left$/ }).click();
   await expect(page.getByRole('button', { name: /^Skip the/ })).toHaveCount(0);
-  await page.getByRole('button', { name: /^Check changes/ }).click();
-  await page.getByRole('dialog', { name: 'Check the change' }).getByRole('button', { name: 'Save changes' }).click();
+  await saveChanges(page);
   await expect(page.getByRole('button', { name: /Fri 25 Dec/ })).toContainText(/1 done · \d+ skipped/);
 });
 
@@ -207,13 +206,16 @@ test('§39 History: a session row says what was lifted; a record steps back to t
   await open(page, '2026-12-26T10:00:00+08:00', THREE_BLOCKS);
   await tab(page, 'History');
   const row = page.getByRole('button', { name: /Tue 15 Dec/ });
-  await expect(row).toContainText('Front squat 92.5 kg × 3, 3 left');
-  await expect(row).toContainText('7 done · 1 skipped · 74 min');
-  await expect(page.getByRole('button', { name: /Tue 22 Dec/ })).toContainText('All 11 done · 72 min');
+  await expect(row).toContainText('Front squat day');
+  await expect(row).toContainText('Tue 15 Dec · 92.5 kg × 3, 3 left');
+  await expect(row).toContainText('7 done · 1 skipped');
+  await expect(row).toContainText('74 min');
+  await expect(page.getByRole('button', { name: /Tue 22 Dec/ })).toContainText('All 11 done');
+  await expect(page.getByRole('button', { name: /Tue 22 Dec/ })).toContainText('72 min');
   await row.click();
-  await expect(item(page, 'Weighted pull-up')).toContainText('Skipped: too tired');
-  await page.getByRole('button', { name: 'The Day 1 before this: Tue 8 Dec' }).click();
-  await expect(page.locator('.rec-title')).toHaveText('Tue 8 Dec 2026');
+  await expect(line(page, 'pull_up')).toContainText('Skipped: too tired');
+  await page.getByRole('button', { name: /^The front squat day before this\s*Tue 8 Dec/ }).click();
+  await expect(page.locator('.eyebrow')).toContainText('Tue 8 Dec 2026');
   await page.getByRole('button', { name: '‹ History' }).click();
   await expect(page.locator('.week-head').first()).toContainText('Week 15');
   await expectNoNumericDate(page);
@@ -233,8 +235,8 @@ test('§39 Lifts: whether each lift is moving, and every time it was done', asyn
   await bss.click();
   await expect(page.locator('.rec-title')).toHaveText('Bulgarian split squat, 3 s lowering');
   await expect(page.getByRole('img', { name: /Up 8 kg since Thu 24 Sep\. Lowest 16 kg, highest 24 kg\./ })).toBeVisible();
-  await expect(page.locator('.every-time li').first()).toContainText('Thu 24 Dec');
-  await expect(page.locator('.every-time li').last()).toContainText('16 kg × 9, 3 left');
+  await expect(page.locator('.every-time .lrow').first()).toContainText('Thu 24 Dec');
+  await expect(page.locator('.every-time .lrow').last()).toContainText('16 kg × 9, 3 left');
   await expectNoNumericDate(page);
   await page.getByRole('button', { name: '‹ History' }).click();
   await expect(page.getByRole('button', { name: 'Lifts', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -246,7 +248,7 @@ test('§39 "Last time" on an open exercise leads to its history and back, keepin
   await setWeight(page, 'Front squat', '90');
   await card(page, 'Front squat').getByRole('button', { name: /^Last time 95 kg × 2 · 3 left/ }).click();
   await expect(page.locator('.rec-title')).toHaveText('Front squat');
-  await expect(page.locator('.every-time li').first()).toContainText('Tue 22 Dec');
+  await expect(page.locator('.every-time .lrow').first()).toContainText('Tue 22 Dec');
   await page.getByRole('button', { name: '‹ Today' }).click();
   await expect(card(page, 'Front squat').locator('.set').first()).toContainText('90 kg');
 });

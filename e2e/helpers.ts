@@ -31,9 +31,53 @@ export async function reopenAt(page: Page, at: string): Promise<void> {
   await expect(page.locator('h1.today')).toBeVisible();
 }
 
-/** An exercise in a record, in Edit or in Add a missed session, by its heading. */
-export function item(page: Page, name: string): Locator {
-  return page.locator('.item', { has: page.getByRole('heading', { name, exact: true }) }).first();
+/** An exercise's row in a record, or in the sheet that edits or adds a session. */
+export const line = (scope: Page | Locator, slot: string): Locator => scope.locator(`[data-row="${slot}"]`);
+
+/** Open an exercise's own sheet from a record. */
+export async function openLine(page: Page, slot: string): Promise<Locator> {
+  await line(page, slot).click();
+  return sheet(page);
+}
+
+/** Edit the session whose record is showing. */
+export async function editSession(page: Page): Promise<Locator> {
+  await page.getByRole('button', { name: 'Record options' }).click();
+  await sheet(page).getByRole('button', { name: /^Edit the session/ }).click();
+  return sheet(page, /^Edit /);
+}
+
+/** Open one exercise's correction from the edit or add sheet. */
+export async function correct(page: Page, slot: string): Promise<Locator> {
+  await line(sheet(page), slot).locator('.open-row').click();
+  return sheet(page);
+}
+
+/** Check the pending changes and save them. */
+export async function saveChanges(page: Page): Promise<void> {
+  await sheet(page).getByRole('button', { name: /^Check changes/ }).click();
+  await sheet(page, 'Check the change').getByRole('button', { name: 'Save changes' }).click();
+}
+
+/** Remove the session whose record is showing, through its confirmation. */
+export async function askToRemove(page: Page): Promise<Locator> {
+  await page.getByRole('button', { name: 'Record options' }).click();
+  await sheet(page).getByRole('button', { name: /^Remove the session/ }).click();
+  return sheet(page, 'Remove this session?');
+}
+
+/** Open Add a missed session from History. */
+export async function openAdd(page: Page): Promise<Locator> {
+  await page.getByRole('button', { name: 'History options' }).click();
+  await sheet(page).getByRole('button', { name: /^Add a missed session/ }).click();
+  return sheet(page, 'Add a missed session');
+}
+
+/** Add the jump test in the sheet for a missed session. */
+export async function addJumpTest(page: Page, cm: string): Promise<void> {
+  const s = await correct(page, 'cmj');
+  await s.getByLabel('Jump height, average of 3', { exact: true }).fill(cm);
+  await s.getByRole('button', { name: 'Add it' }).click();
 }
 
 /** The open exercise on Today. */

@@ -4,8 +4,8 @@
  * initial state (week 2 is the first logged week) with a fixed clock.
  * Synthetic numbers only; no training data in this repo.
  */
-import { expect, test } from '@playwright/test';
-import { answer, card, closeSession, entries, item, more, open, openDone, openItem, pill, reopenAt, sheet, stored, tab, tickAll, dismiss } from './helpers';
+import { expect, test, type Page } from '@playwright/test';
+import { answer, card, closeSession, correct, editSession, entries, line, more, open, openDone, openItem, openLine, saveChanges, pill, reopenAt, sheet, stored, tab, tickAll, dismiss } from './helpers';
 
 test('live session: reps left required, 0 reps asks, skip, undo, finish once', async ({ page }) => {
   await open(page, '2026-09-21T18:00:00+08:00');
@@ -66,29 +66,36 @@ test('a past session is a record; a correction is previewed and kept', async ({ 
   await reopenAt(page, '2026-09-24T18:00:00+08:00');
   await tab(page, 'History');
   await page.getByRole('button', { name: /Mon 21 Sep/ }).click();
-  await expect(page.locator('.status-line')).toContainText('Day 1 · Medium week');
+  await expect(page.locator('.rec-title')).toHaveText('Front squat day');
+  await expect(page.locator('.summary')).toContainText('Medium week');
   await expect(page.getByText('The plan is the one you saw on the day.')).toBeVisible();
-  await expect(item(page, 'Front squat').getByText('Plan: Medium week · 77.5 kg · 3 × 3')).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Done/ })).toHaveCount(0);
+  await expect(await openLine(page, 'front_squat')).toContainText('Plan: Medium week · 77.5 kg · 3 × 3');
+  await dismiss(page);
+  await expect(page.locator('.set, .answer, input')).toHaveCount(0);
 
   // Correct the 0-rep set to a skip: the preview shows the load coming back.
-  await page.getByRole('button', { name: 'Edit session' }).click();
-  const r = item(page, 'Romanian deadlift');
-  await r.getByRole('button', { name: 'Change' }).click();
-  await r.getByRole('button', { name: 'Skip', exact: true }).click();
-  await r.getByRole('button', { name: 'Another reason' }).click();
-  await page.getByRole('button', { name: /Check changes/ }).click();
-  const sheet = page.getByRole('dialog', { name: 'Check the change' });
-  await expect(sheet).toContainText('Romanian deadlift next time 95 → 100 kg');
-  await sheet.getByRole('button', { name: 'Save changes' }).click();
-  await expect(item(page, 'Romanian deadlift').getByText(/^Changed /)).toBeVisible();
+  await editSession(page);
+  await (await correct(page, 'rdl')).getByRole('button', { name: 'Skip it' }).click();
+  await sheet(page).getByRole('button', { name: 'Another reason' }).click();
+  await sheet(page).getByRole('button', { name: /^Check changes/ }).click();
+  await expect(sheet(page, 'Check the change')).toContainText('Romanian deadlift next time 95 → 100 kg');
+  await dismissTo(page);
+  await saveChanges(page);
+  await expect(line(page, 'rdl')).toContainText(/changed Thu 24 Sep/);
   expect((await stored(page)).rdl.load_kg).toBe(100);
 });
+
+/** Closing the check goes back to the edit, with the change still there. */
+async function dismissTo(page: Page): Promise<void> {
+  await page.keyboard.press('Escape');
+  await expect(sheet(page, 'Edit front squat day')).toContainText('Will read: Skipped');
+}
 
 test('an unchanged training max saves nothing', async ({ page }) => {
   await open(page, '2026-09-21T18:00:00+08:00');
   await tab(page, 'More');
-  await page.getByRole('button', { name: /Front squat estimated max/ }).click();
+  await page.getByRole('button', { name: /^Front squat/ }).click();
+  await page.getByRole('button', { name: /^What this max means/ }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText("That's the current max. Nothing to save.")).toBeVisible();
   expect(await entries(page, 'tm_override')).toHaveLength(0);
