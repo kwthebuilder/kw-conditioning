@@ -44,9 +44,9 @@ describe('record of a past date (ui_spec §4.2, Q17)', () => {
     expect(row.item).toMatchObject({ position: 1, load: 75, sets: 3, reps: 4 });
     expect(plannedText(row.item)).toBe('Light week · 75 kg · 3 × 4');
     expect(row.status).toBe('done');
-    expect(didText(row.step!.item.log, cfg)).toBe('80 kg · last set 7, 1 left');
+    expect(didText(row.step!.item.log, cfg)).toBe('80 kg × 7 on the last set, 1 left');
     // 7 reps against 4 prescribed: more than 2 over, so the light-week line is added (ui_spec §14.7).
-    expect(outcomeLine(row.step!, cfg)).toBe("Light week: estimated max unchanged at 103.3 kg. Light weeks are for recovery; extra reps here don't count towards your max.");
+    expect(outcomeLine(row.step!, cfg)).toBe("Light week, so your estimated max stays at 103.3 kg. Light weeks are for recovery; extra reps here don't count towards your max.");
     // The next Day 1 is a medium week; never shown under 5 Oct.
     const next = prescribe(state, cfg, '2026-10-12', 1) as Session;
     const p = planSnapshot(next, cfg).items.find((i) => i.slot === 'front_squat')!;
@@ -70,12 +70,12 @@ describe('record of a past date (ui_spec §4.2, Q17)', () => {
   it('a correction to a skip reads as skipped everywhere and restores the load', () => {
     const idx = (state.log as { log: AnyLog }[]).findIndex((e) => e.log.kind === 'rdl' && e.log.date === '2026-09-28');
     const a = amend(INITIAL_STATE, state, { kind: 'correction', date: '2026-10-09', on: '2026-09-28', actions: [{ op: 'replace', target: idx, entry: { kind: 'skip', slot: 'rdl', date: '2026-09-28', reason: 'time' } }] }, cfg);
-    expect(stateDiff(state, a.state, cfg, '2026-10-12')).toContain('Romanian deadlift next load 57.5 → 62.5 kg');
+    expect(stateDiff(state, a.state, cfg, '2026-10-12')).toContain('Romanian deadlift next time 57.5 → 62.5 kg');
     const h2 = buildHistory(INITIAL_STATE, a.state, cfg);
     const row = recordFor(h2, INITIAL_STATE, a.state, cfg, '2026-09-28').rows.find((x) => x.item.slot === 'rdl')!;
     expect(row.status).toBe('skipped');
     expect(row.step!.item.corrections).toHaveLength(1);
-    expect(didText(row.step!.item.log, cfg)).toBe('Skipped · Time');
+    expect(didText(row.step!.item.log, cfg)).toBe('Skipped: out of time');
   });
 });
 
@@ -84,12 +84,12 @@ describe('outcome lines (ui_spec §12)', () => {
     const state = apply(LOGS.slice(0, 2));
     const h = buildHistory(INITIAL_STATE, state, cfg);
     const step = h.byDate.get('2026-09-21')!.find((s) => s.item.log.kind === 'barbell')!;
-    expect(outcomeLine(step, cfg)).toBe('Estimated max 102.2 → 103.3 kg (+1.1).' /* ui_spec v1.8 §33: the estimated max, TM ÷ 0.90 */);
+    expect(outcomeLine(step, cfg)).toBe('Estimated max up 1.1 kg to 103.3 kg.' /* ui_spec v1.8 §33: the estimated max, TM ÷ 0.90 */);
   });
   it('accessory streak toward the next load', () => {
     const state = apply([{ kind: 'slot', slot: 'pull_up', date: '2026-09-21', load: 0, sets_done: 3, last_set: { reps: 7, rir: 2 } }]);
     const h = buildHistory(INITIAL_STATE, state, cfg);
-    expect(outcomeLine(h.steps[0]!, cfg)).toBe('Load set at 0 kg. 1 of 2 towards 2.5 kg.');
+    expect(outcomeLine(h.steps[0]!, cfg)).toBe('Starting at bodyweight. One more session like this and it goes up to 2.5 kg.');
   });
 });
 

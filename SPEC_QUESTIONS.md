@@ -532,3 +532,203 @@ Format:
 - **Blocked:** Nothing.
 - **Ruling:** Athlete approved 25 Dec 2026 (design rationale v3.12), for programme weeks 16 to 19 only: the explosive DB push press moves from Day 1 to Day 2, 3 × 3; the jump shrug drops from 4 sets to 2 × 3; a new fixed slot `bss_jump` (Bulgarian split squat jump, bodyweight, 2 × 3 per side, logged done or not done, moves nothing) follows it. The jump shrug's load is held from week 16 onward; a different logged weight is still taken. Also approved by the athlete on 25 Dec 2026, for the same weeks: the seated hip abduction, 2 sets, moves from Day 2 to Day 1 as a superset with the dumbbell Romanian deadlift, straight after the front squat; the split squat stands alone on Day 2; the explosive DB push press stays on Day 2. Minutes shown: Day 1 about 65, Day 2 about 73. Block 3 has its own running-long and short-session lines, which show for the whole block. Week 15, Block 4, the taper and Blocks 1 and 2 keep their sessions; Block 4 is decided at the review on 25 Jan 2027. Engine: A.48 `from_week`, A.49 `hold_from_week`, A.50 `target_min_by_week`. The programme owner authorised the new versioned spec files for this release; no existing spec file was edited.
 - **Spec revision:** engine_spec_v1_14.md A.48 to A.50; programme_config_v1_14.json; engine_test_vectors_v1_14.json `templates`, `explosive`; ui_spec_v1_11.md §37
+
+## Q67 — the interface: History, Today, recording and words
+- **Raised:** 2026-12-25, athlete: "enhance the aesthetics / user interface. work on a better way to view history, view whats happening today, record items done, more naturalistic copywriting"
+- **Where:** ui_spec_v1_11.md (layout §3, one block open §14.1, History §11, words §2 and §12); programme_config_v1_14.json `text.short_day*`, three B-week item notes
+- **Question:** How should Today, History and logging look and read, without changing any engine rule, load, log entry or export?
+- **Blocked:** Nothing.
+- **Ruling:** Interface release 3.9, built for his review, not merged. Builder's design calls, for him to accept or change: three tabs; Today as one list with one exercise open; History as sessions and lifts; Done on the line; Finish at the end of the list; Undo in a strip above the tabs; the estimated max tiles move from Today to Plan and History. Swap also takes a typed name: engine A.32's `to` already accepts any name and moves nothing, but its text says "from the slot's swaps", so this widens what the interface offers, not the rule. An exercise done on top of the plan has no log kind; that needs an engine change and is not built. Config v1.15 changes words only, so that eight lines and three notes name buttons as they now read; the new spec files were asked for in the release brief, and no existing spec file was edited.
+- **Spec revision:** ui_spec_v1_12.md §38 to §41; programme_config_v1_15.json; engine_test_vectors_v1_15.json (version and `pinned.default` only)
+
+## Q68 — how a session starts
+- **Raised:** 2026-12-29, builder, planning interface release 4.0
+- **Where:** design_scheme_v1_0.md §8
+- **Question:** The scheme has a before screen with nothing open and no control that leaves it. What starts a session, and when is `session_start` written?
+- **Blocked:** Nothing.
+- **Ruling:** Answered 29 December 2026 by the product owner (coordinator), on the programme owner's instruction to build: A main Start button; ticking a set without it also starts. `session_start` is written with the first logged entry as now, with `at` = when the session started.
+- **Spec revision:** ui_spec_v1_13.md §42
+
+## Q69 — whether tapping the reps left logs at once
+- **Raised:** 2026-12-29, builder, planning interface release 4.0
+- **Where:** design_scheme_v1_0.md §7
+- **Question:** Pre-filling the reps on a set taken to as many as you can would record the plan when he did more; on a main lift one slip moves every later weight.
+- **Blocked:** Nothing.
+- **Ruling:** Answered 29 December 2026 by the product owner (coordinator), on the programme owner's instruction to build: Fixed-rep sets are pre-filled; as-many-as-you-can sets start blank; accessories log on the reps-left tap; main lifts show the preview line and a Log it button.
+- **Spec revision:** ui_spec_v1_13.md §44
+
+## Q70 — the warm-up has no log entry
+- **Raised:** 2026-12-29, builder, planning interface release 4.0
+- **Where:** design_scheme_v1_0.md §7
+- **Question:** The approved picture counts it among those done, but nothing in the log can hold it.
+- **Blocked:** Nothing.
+- **Ruling:** Answered 29 December 2026 by the product owner (coordinator), on the programme owner's instruction to build: A tick held only by the draft; never in finished counts or History; a neutral dash if passed over; never blocks finishing.
+- **Spec revision:** ui_spec_v1_13.md §42
+
+## Q71 — done-or-not exercises with several sets
+- **Raised:** 2026-12-29, builder, planning interface release 4.0
+- **Where:** design_scheme_v1_0.md §7
+- **Question:** The scheme says one row; the rest clock and the dots need one per set.
+- **Blocked:** Nothing.
+- **Ruling:** Answered 29 December 2026 by the product owner (coordinator), on the programme owner's instruction to build: One row per set. For every exercise, tapping the hollow circle of a later set ticks the ones before it, and opens the question on a last set that needs one. Done, all sets stays in the sheet. Undo reverses a multi-tick as one step.
+- **Spec revision:** ui_spec_v1_13.md §43
+
+## Q72 — one cue line against rules that must not be cut
+- **Raised:** 2026-12-29, builder, planning interface release 4.0
+- **Where:** design_scheme_v1_0.md §7; ui_spec_v1_12.md §38
+- **Question:** The config's lines run to several sentences.
+- **Blocked:** Nothing.
+- **Ruling:** Answered 29 December 2026 by the product owner (coordinator), on the programme owner's instruction to build: Effort and stop rules are always shown in full, unaltered. The interface's own last-set line is "Last one. Tell me how many reps were left." and says nothing about effort. The item note shows until the first tick, then lives in How to do it.
+- **Spec revision:** ui_spec_v1_13.md §44
+
+## Q73 — warm-up sets behind the options button
+- **Raised:** 2026-12-29, builder, planning interface release 4.0
+- **Where:** design_scheme_v1_0.md §8
+- **Question:** They are needed as the bar is loaded.
+- **Blocked:** Nothing.
+- **Ruling:** Answered 29 December 2026 by the product owner (coordinator), on the programme owner's instruction to build: Shown as the cue before set 1, and in the sheet.
+- **Spec revision:** ui_spec_v1_13.md §44
+
+## Q74 — the rest reminder
+- **Raised:** 2026-12-29, builder, planning interface release 4.0
+- **Where:** design_scheme_v1_0.md §2; ui_spec_v1_5.md §14.5
+- **Question:** The scheme shows no rest target; the athlete may have set one of his own.
+- **Blocked:** Nothing.
+- **Ruling:** Answered 29 December 2026 by the product owner (coordinator), on the programme owner's instruction to build: Kept as it works now, in the exercise sheet; the pill never shows a target. The coordinator will ask the programme owner whether he uses it.
+- **Spec revision:** ui_spec_v1_13.md §48
+
+## Q75 — what the finished screen left out
+- **Raised:** 2026-12-29, builder, planning interface release 4.0
+- **Where:** design_scheme_v1_0.md §8
+- **Question:** The length question, what changed and next time's weights had no place.
+- **Blocked:** Nothing.
+- **Ruling:** Answered 29 December 2026 by the product owner (coordinator), on the programme owner's instruction to build: Two quiet rows on the finished screen, each opening a sheet. The headline uses his own figure, else a believable clock, else no length.
+- **Spec revision:** ui_spec_v1_13.md §46
+
+## Q76 — the end of a session left open
+- **Raised:** 2026-12-29, builder, planning interface release 4.0
+- **Where:** design_scheme_v1_0.md §8; ui_spec_v1_12.md §40
+- **Question:** The scheme never invents an end time; v1.12 kept a clock of several hours in the log.
+- **Blocked:** Nothing.
+- **Ruling:** Answered 29 December 2026 by the product owner (coordinator), on the programme owner's instruction to build: Leave out `minutes` when the session has been open over 150 minutes or was carried from another day; keep `at`.
+- **Spec revision:** ui_spec_v1_13.md §47
+
+## Q77 — the size of a dot on the session map
+- **Raised:** 2026-12-29, builder, planning interface release 4.0
+- **Where:** design_scheme_v1_0.md §7, §12
+- **Question:** Twelve dots cannot each be 44 px wide.
+- **Blocked:** Nothing.
+- **Ruling:** Answered 29 December 2026 by the product owner (coordinator), on the programme owner's instruction to build: The row is 44 px tall and a tap picks the nearest dot; every exercise also has a full-size row. Groups follow the template's blocks.
+- **Spec revision:** design_scheme_v1_0.md stands, read this way
+
+## Q78 — a failing backup would go unseen on Today
+- **Raised:** 2026-12-29, builder, planning interface release 4.0
+- **Where:** design_scheme_v1_0.md §8
+- **Question:** The backup status leaves Today.
+- **Blocked:** Nothing.
+- **Ruling:** Answered 29 December 2026 by the product owner (coordinator), on the programme owner's instruction to build: One neutral line with a warning glyph before starting, only when an automatic backup is set up and failing.
+- **Spec revision:** ui_spec_v1_13.md §48
+
+## Q79 — "changes from last week"
+- **Raised:** 2026-12-29, builder, planning interface release 4.0
+- **Where:** design_scheme_v1_0.md §8
+- **Question:** The comparison is with the last session of the same day, which may be two weeks back.
+- **Blocked:** Nothing.
+- **Ruling:** Answered 29 December 2026 by the product owner (coordinator), on the programme owner's instruction to build: "From last time".
+- **Spec revision:** design_scheme_v1_0.md stands, with that word
+
+## Q80 — where Plan goes
+- **Raised:** 2026-12-29, builder, planning interface release 4.0
+- **Where:** design_scheme_v1_0.md §7
+- **Question:** The scheme's third tab is More.
+- **Blocked:** Nothing.
+- **Ruling:** Answered 29 December 2026 by the product owner (coordinator), on the programme owner's instruction to build: Plan is renamed More and keeps its content; where the maxes and the blocks live is settled before phase 2.
+- **Spec revision:** ui_spec_v1_13.md §48
+
+## Q81 — which exercise opens after jumping ahead
+- **Raised:** 2026-12-29, builder, planning interface release 4.0
+- **Where:** design_scheme_v1_0.md §8; ui_spec_v1_12.md §38
+- **Question:** The first unfinished in plan order, or the next after the one just done?
+- **Blocked:** Nothing.
+- **Ruling:** Answered 29 December 2026 by the product owner (coordinator), on the programme owner's instruction to build: The next after the one just done, then back round to what was passed over.
+- **Spec revision:** ui_spec_v1_13.md §45
+
+## Q82 — small contrast shortfalls in the approved picture
+- **Raised:** 2026-12-29, builder, planning interface release 4.0
+- **Where:** design_scheme_v1_0.md §3.2
+- **Question:** Supporting text on the doing tint is 4.29 to 1, faded dots 2.1 to 2.5, the hollow ring 1.9.
+- **Blocked:** Nothing.
+- **Ruling:** Answered 29 December 2026 by the product owner (coordinator), on the programme owner's instruction to build: Accessibility wins over the picture: that text in the main colour, dots and rings at full strength. No new colour.
+- **Spec revision:** design_scheme_v1_0.md stands, read this way
+
+## Q83 — CLAUDE.md still names ui_spec_v1_4.md as governing
+- **Raised:** 2026-12-29, builder, planning interface release 4.0
+- **Where:** CLAUDE.md, What this is
+- **Question:** May the builder add a line pointing to the scheme?
+- **Blocked:** Nothing.
+- **Ruling:** Answered 29 December 2026 by the product owner (coordinator), on the programme owner's instruction to build: No. It is the programme owner's file; the coordinator will raise it with him.
+- **Spec revision:** none
+
+## Q84 — exercises not logged, in a session's row of marks
+- **Raised:** 2026-12-29, builder, interface release 4.0, History and More
+- **Where:** design_scheme_v1_0.md §8
+- **Question:** The scheme has a done dot or a dash.
+- **Blocked:** Nothing.
+- **Ruling:** Builder's choice, on the product owner's (coordinator's) instruction to go ahead on the builder's own recommendations; for the product owner to accept or change: A dash, with "6 not logged" in words.
+- **Spec revision:** ui_spec_v1_13.md §50
+
+## Q85 — what counts as left open
+- **Raised:** 2026-12-29, builder, interface release 4.0, History and More
+- **Where:** design_scheme_v1_0.md §8
+- **Question:** Which sessions say so?
+- **Blocked:** Nothing.
+- **Ruling:** Builder's choice, on the product owner's (coordinator's) instruction to go ahead on the builder's own recommendations; for the product owner to accept or change: Any with a start and no end; "Still open" while it can be added to.
+- **Spec revision:** ui_spec_v1_13.md §50
+
+## Q86 — the main lift on a session's row
+- **Raised:** 2026-12-29, builder, interface release 4.0, History and More
+- **Where:** design_scheme_v1_0.md §8; ui_spec_v1_12.md §39
+- **Question:** The scheme does not list it; v1.12 shows it.
+- **Blocked:** Nothing.
+- **Ruling:** Builder's choice, on the product owner's (coordinator's) instruction to go ahead on the builder's own recommendations; for the product owner to accept or change: Kept, after the date.
+- **Spec revision:** ui_spec_v1_13.md §50
+
+## Q87 — which weights are held on purpose
+- **Raised:** 2026-12-29, builder, interface release 4.0, History and More
+- **Where:** design_scheme_v1_0.md §8
+- **Question:** A weight that has not moved is not always held.
+- **Blocked:** Nothing.
+- **Ruling:** Builder's choice, on the product owner's (coordinator's) instruction to go ahead on the builder's own recommendations; for the product owner to accept or change: Only what the config holds (`hold_from_week` reached).
+- **Spec revision:** ui_spec_v1_13.md §52
+
+## Q88 — a main lift with nothing logged
+- **Raised:** 2026-12-29, builder, interface release 4.0, History and More
+- **Where:** design_scheme_v1_0.md §8
+- **Question:** Your numbers open a lift's page, which would be empty.
+- **Blocked:** Nothing.
+- **Ruling:** Builder's choice, on the product owner's (coordinator's) instruction to go ahead on the builder's own recommendations; for the product owner to accept or change: The page shows the current max and the way to change it.
+- **Spec revision:** ui_spec_v1_13.md §52
+
+## Q89 — leaving Edit with unsaved changes
+- **Raised:** 2026-12-29, builder, interface release 4.0, History and More
+- **Where:** ui_spec_v1_12.md §40
+- **Question:** The browser's confirm box is not in the scheme.
+- **Blocked:** Nothing.
+- **Ruling:** Builder's choice, on the product owner's (coordinator's) instruction to go ahead on the builder's own recommendations; for the product owner to accept or change: Asked in a sheet, on the same condition.
+- **Spec revision:** ui_spec_v1_13.md §51
+
+## Q90 — weeks after the 25
+- **Raised:** 2026-12-29, builder, interface release 4.0, History and More
+- **Where:** design_scheme_v1_0.md §8
+- **Question:** The intensive follows the programme's weeks.
+- **Blocked:** Nothing.
+- **Ruling:** Builder's choice, on the product owner's (coordinator's) instruction to go ahead on the builder's own recommendations; for the product owner to accept or change: A block row without marks on the strip.
+- **Spec revision:** ui_spec_v1_13.md §53
+
+## Q91 — saving a copy with automatic backup off
+- **Raised:** 2026-12-29, builder, interface release 4.0, History and More
+- **Where:** design_scheme_v1_0.md §8
+- **Question:** The old full backup page is gone.
+- **Blocked:** Nothing.
+- **Ruling:** Builder's choice, on the product owner's (coordinator's) instruction to go ahead on the builder's own recommendations; for the product owner to accept or change: Back up now on the finished screen opens a Save a copy sheet.
+- **Spec revision:** ui_spec_v1_13.md §53

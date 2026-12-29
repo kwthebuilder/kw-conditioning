@@ -10,8 +10,9 @@
  * `templates`, `explosive`.
  */
 import { describe, expect, it } from 'vitest';
+import v114 from '../spec/programme_config_v1_14.json';
 import v113 from '../spec/programme_config_v1_13.json';
-import { INITIAL_STATE, PROGRAMME_CONFIG as cfg } from '../src/config/load';
+import { INITIAL_STATE } from '../src/config/load';
 import type { ProgrammeConfig, State } from '../src/config/types';
 import { parseProgrammeConfig } from '../src/config/validate';
 import { planSnapshot, prescribe, replay, update } from '../src/engine';
@@ -20,6 +21,8 @@ import { dayFor } from '../src/ui/model';
 import { ATHLETE_SHAPED_LOGS } from './fixtures/athleteShaped';
 
 const old: ProgrammeConfig = parseProgrammeConfig(v113 as unknown);
+/** The config this release shipped; v1.15 changes words only (tests/release39.test.ts). */
+const cfg: ProgrammeConfig = parseProgrammeConfig(v114 as unknown);
 
 function session(state: State, date: string, day: 1 | 2, config: ProgrammeConfig = cfg): Session {
   const s = prescribe(state, config, date, day);

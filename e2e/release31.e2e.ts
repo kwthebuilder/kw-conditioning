@@ -4,52 +4,58 @@
  * fixture with invented numbers.
  */
 import { expect, test } from '@playwright/test';
-import { ATHLETE_SHAPED, entries, item, open } from './helpers';
+import { ATHLETE_SHAPED, card, closeSession, dismiss, entries, logJumpTest, open, openItem, row, sessionSheet, sheet, switchDay, tab } from './helpers';
 
-test('§24 the finish sheet asks the session length and saves it as a record', async ({ page }) => {
+test('§24 the finished screen asks the session length and saves it as a record', async ({ page }) => {
   await open(page, '2026-11-09T18:00:00+08:00', ATHLETE_SHAPED);
-  const cmj = item(page, 'Jump test');
-  await cmj.getByLabel('Jump height, average of 3', { exact: true }).fill('50');
-  await cmj.getByRole('button', { name: 'Log', exact: true }).click();
-  await page.getByRole('button', { name: 'Finish session' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Finish' });
-  await sheet.getByRole('button', { name: 'Skip the rest' }).click();
-  await expect(sheet).toContainText('Session finished');
-  const input = sheet.getByLabel('How long was the session, door to door?', { exact: true });
+  await logJumpTest(page, '50');
+  await closeSession(page);
+  await page.getByRole('button', { name: /^How long were you there/ }).click();
+  const input = sheet(page).getByLabel('Minutes', { exact: true });
   // A 0-minute logging clock is no guess: the field starts empty.
   await expect(input).toHaveValue('');
   await input.fill('74');
-  await sheet.getByRole('button', { name: 'Save length' }).click();
-  await expect(sheet).toContainText('Session length 74 min, saved.');
+  await sheet(page).getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.closing')).toContainText("That's the session. 74 minutes.");
+  await expect(page.getByRole('button', { name: /^How long were you there/ })).toContainText('74 min');
   const l = (await entries(page, 'session_length')).at(-1)!;
   expect(l.log).toMatchObject({ kind: 'session_length', date: '2026-11-09', day: 1, minutes: 74 });
 });
 
-test('§23 the Plan card reads Block 2 in its own terms', async ({ page }) => {
+test('§23 the card of maxes reads Block 2 in its own terms', async ({ page }) => {
   await open(page, '2026-11-09T18:00:00+08:00', ATHLETE_SHAPED);
-  await page.locator('details.plan summary').click();
-  const line = page.locator('.plan-now');
-  await expect(line).toContainText('Next front squat: test single, then 3 × 2 at'); // config v1.10: 3 heavy doubles
+  await tab(page, 'More');
+  const line = page.locator('[data-card="Your numbers"]');
+  await expect(line).toContainText(/Front squat\s*Estimated max\. Next time: test single, then 3 × 2 at/); // config v1.10: 3 heavy doubles
   await expect(line).not.toContainText('heavy week');
 });
 
 test('§26 the jump shrug card loads by speed; the seated abduction offers its swap', async ({ page }) => {
   await open(page, '2026-11-12T18:00:00+08:00', ATHLETE_SHAPED);
-  await page.getByRole('button', { name: 'Day 2', exact: true }).click();
-  const shrug = item(page, 'Jump shrug');
+  await switchDay(page, 2);
+  await openItem(page, 'Jump shrug');
+  const shrug = card(page, 'Jump shrug');
   await expect(shrug).toContainText('Load by speed, not by a percentage');
   await expect(shrug).not.toContainText('70%');
-  const body = await page.locator('body').innerText();
-  expect(body).toContain('Seated hip abduction');
+  await openItem(page, 'Seated hip abduction');
+  await page.getByRole('button', { name: 'Options: Seated hip abduction' }).click();
+  await sheet(page).getByRole('button', { name: 'Do something else' }).click();
+  await expect(sheet(page).getByRole('button', { name: 'Standing cable hip abduction, 3 s lowering' })).toBeVisible();
 });
 
-test('§28 the short-session list shows under the running-long note, per day, not in the taper', async ({ page }) => {
+test('§28 the short-session list sits in Out of time, per day, not in the taper', async ({ page }) => {
+  const out = async (): Promise<void> => (await sessionSheet(page)).getByRole('button', { name: /^Out of time/ }).click();
   await open(page, '2026-11-09T18:00:00+08:00', ATHLETE_SHAPED);
-  const note = page.locator('.session-note');
-  await expect(note).toContainText('Only 45 to 50 minutes? Keep the jump test, drop jumps, trap-bar jumps, front squat and dumbbell Romanian deadlift.');
-  await page.getByRole('button', { name: 'Day 2', exact: true }).click();
-  await expect(note).toContainText('Only 45 to 50 minutes? Keep the jump shrug and landmine clean and push press at 2 sets each');
+  await out();
+  await expect(sheet(page)).toContainText('Only 45 to 50 minutes? Keep the jump test, drop jumps, trap-bar jumps, front squat and dumbbell Romanian deadlift.');
+  await dismiss(page);
+  await switchDay(page, 2);
+  await out();
+  await expect(sheet(page)).toContainText('Only 45 to 50 minutes? Keep the jump shrug and landmine clean and push press at 2 sets each');
   await page.clock.setSystemTime(new Date('2027-03-01T18:00:00+08:00'));
   await page.reload();
-  await expect(page.locator('.session-note')).not.toContainText('Only 45 to 50 minutes');
+  await expect(row(page, 'Front squat').or(row(page, 'Deadlift'))).toBeVisible();
+  await out();
+  await expect(sheet(page)).toContainText('Running long?');
+  await expect(sheet(page)).not.toContainText('Only 45 to 50 minutes');
 });

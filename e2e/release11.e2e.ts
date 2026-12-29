@@ -6,7 +6,7 @@
  * by each test.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { ATHLETE_SHAPED, entries, expectNoNumericDate, item, logJumpTest, more, open, openBlock, reopenAt, skipNext, stored, week } from './helpers';
+import { addJumpTest, answer, askToRemove, ATHLETE_SHAPED, card, closeSession, correct, dismiss, entries, expectNoNumericDate, line, logJumpTest, more, open, openAdd, openItem, openLine, reopenAt, row, saveChanges, sessionSheet, setWeight, sheet as dialog, skipNext, stored, switchDay, tab, tick, tickAll, week } from './helpers';
 
 const SAT_10_OCT = '2026-10-10T10:00:00+08:00';
 
@@ -14,26 +14,30 @@ const SAT_10_OCT = '2026-10-10T10:00:00+08:00';
 async function startThursday(page: Page): Promise<void> {
   await open(page, '2026-10-15T19:05:00+08:00', ATHLETE_SHAPED);
   await logJumpTest(page);
-  await expect(page.locator('.status-line')).toContainText("Today's session · Day 1");
+  await expect(page.locator('.map')).toBeVisible();
 }
 
 test('1, 2: Today on Sat 10 Oct: no date bar, dates written out, History by programme week', async ({ page }) => {
   await open(page, SAT_10_OCT, ATHLETE_SHAPED);
-  await expect(page.locator('.today-date')).toHaveText('Sat 10 Oct 2026');
-  await expect(page.locator('.dateline')).toContainText('Week 4 of 25 · Block 1: build tissue and reserve');
+  await expect(page.locator('.eyebrow')).toHaveText('Sat 10 Oct · Week 4 of 25');
   await expect(page.locator('input[type="date"]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Previous day|Next day/ })).toHaveCount(0);
-  await expect(page.locator('.status-line')).toHaveText('No session today. Last session: Day 2 on Thu 8 Oct.');
-  await expect(page.locator('.next-head')).toContainText('Next session');
-  await expect(page.locator('.next-head h2')).toContainText('Day 1');
+  await expect(page.locator('h1.today')).toHaveText('Front squat day');
+  await expect(await sessionSheet(page)).toContainText('Front squat day is next in turn. Last session: deadlift day, Thu 8 Oct.');
+  await dismiss(page);
 
+  await expectNoNumericDate(page);
+  await tab(page, 'History');
+  await expect(page.locator('.dateline')).toContainText('Week 4 of 25 · Block 1: build tissue and reserve');
   await expect(page.locator('.week-head')).toHaveText([/Week 4 · 5 to 11 Oct\s*2 sessions/, /Week 3 · 28 Sep to 4 Oct\s*3 sessions/, /Week 2 · 21 to 27 Sep\s*2 sessions/]);
   const thu8 = page.getByRole('button', { name: /Thu 8 Oct/ });
-  await expect(thu8).toContainText('Day 2 · 2 done · 6 not recorded');
+  await expect(thu8).toContainText(/Deadlift day.*2 done · 6 not logged/);
+  await expect(thu8.locator('.pip.done')).toHaveCount(2);
+  await expect(thu8.locator('.pip.none')).toHaveCount(6);
   // Done, skipped and not recorded are separate counts; a zero count is left out.
-  for (const label of await page.locator('.session-row .muted').allInnerTexts()) {
-    expect(label).toMatch(/^Day [12] · /);
-    expect(label).not.toMatch(/\b0 (done|skipped|not recorded)/);
+  for (const label of await page.locator('.session-row .counts').allInnerTexts()) {
+    expect(label).toMatch(/^\d+ done/);
+    expect(label).not.toMatch(/\b0 (done|skipped|not logged)/);
   }
   const box = await thu8.boundingBox();
   expect(box!.height).toBeGreaterThanOrEqual(56);
@@ -42,60 +46,66 @@ test('1, 2: Today on Sat 10 Oct: no date bar, dates written out, History by prog
 
 test('3: a History row opens its record with no max chips; the 6 Oct record passes release 1 test 1', async ({ page }) => {
   await open(page, SAT_10_OCT, ATHLETE_SHAPED);
+  await tab(page, 'History');
   await page.getByRole('button', { name: /Tue 6 Oct/ }).click();
-  await expect(page.locator('.rec-title')).toHaveText('Tue 6 Oct 2026');
-  await expect(page.locator('.status-line')).toHaveText('Record · Day 1 · Light week · about 72 min');
+  await expect(page.locator('.rec-title')).toHaveText('Front squat day');
+  await expect(page.locator('.eyebrow')).toHaveText('Tue 6 Oct 2026 · Week 4 of 25');
+  await expect(page.locator('.summary')).toContainText('5 done · 5 not logged.');
+  await expect(page.locator('.summary')).toContainText('Light week');
   await expect(page.locator('.tms')).toHaveCount(0);
-  const fs = item(page, 'Front squat');
-  await expect(fs).toContainText('Light week · 77.5 kg · 3 × 4');
-  await expect(fs).toContainText('80 kg · last set 8, 1 left');
-  await expect(fs).toContainText('Load raised 2.5 kg');
-  await expect(page.getByRole('button', { name: 'Log', exact: true })).toHaveCount(0);
-  await expect(page.locator('.not-recorded')).toContainText('Not recorded (5)');
-  await expect(page.locator('.not-recorded')).toContainText('Logged before the app could record a skip.');
+  const fs = await openLine(page, 'front_squat');
+  await expect(fs).toContainText('Plan: Light week · 77.5 kg · 3 × 4');
+  await expect(fs).toContainText('80 kg × 8 on the last set, 1 left');
+  await expect(fs).toContainText('2.5 kg heavier than planned');
+  await dismiss(page);
+  await expect(page.locator('.set, .answer, input')).toHaveCount(0);
+  await expect(page.locator('[data-row] .s', { hasText: /^Not logged/ })).toHaveCount(5);
+  await expect(page.locator('.summary')).toContainText('This was before the app could record a skip.');
   await expectNoNumericDate(page);
-  await page.getByRole('button', { name: '‹ Today' }).click();
-  await expect(page.locator('.today-date')).toHaveText('Sat 10 Oct 2026');
+  await page.getByRole('button', { name: '‹ History' }).click();
+  await expect(page.locator('.week-head')).toHaveCount(3);
 });
 
 test('Q27: the 21 Sep record counts the ladder entry as that day\'s drop jump', async ({ page }) => {
   await open(page, SAT_10_OCT, ATHLETE_SHAPED);
+  await tab(page, 'History');
   await page.getByRole('button', { name: /Mon 21 Sep/ }).click();
-  await expect(page.locator('.rec-head')).toContainText('9 done · 1 not recorded');
-  const dj = item(page, 'Drop jump');
-  await expect(dj).toContainText('Done');
-  await expect(dj).toContainText('Logged on the ladder item');
+  await expect(page.locator('.summary')).toContainText('9 done · 1 not logged');
+  await expect(line(page, 'depth_jump').locator('.k-done')).toHaveCount(1);
+  await expect(await openLine(page, 'depth_jump')).toContainText('Logged as the drop jump ladder');
 });
 
 test('4: the day switch shows Day 2 before anything is logged; the first log fixes the day; Undo brings it back', async ({ page }) => {
   await open(page, SAT_10_OCT, ATHLETE_SHAPED);
-  await page.getByRole('button', { name: 'Day 2', exact: true }).click();
-  await expect(page.locator('.next-head')).toContainText("You've chosen Day 2. Day 1 is next in your rotation.");
-  await expect(page.getByText('Deadlift', { exact: true }).first()).toBeVisible();
-  const swing = item(page, 'Kettlebell swing');
-  await openBlock(page, 'Kettlebell swing');
-  await swing.getByRole('button', { name: 'Done', exact: true }).click();
-  await expect(page.locator('.seg')).toHaveCount(0);
-  await expect(page.locator('.status-line')).toContainText("Today's session · Day 2");
-  await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
-  await expect(page.locator('.seg')).toHaveCount(1);
+  await switchDay(page, 2);
+  await expect(await sessionSheet(page)).toContainText('Front squat day is next in turn.');
+  await dismiss(page);
+  await expect(row(page, 'Deadlift')).toBeVisible();
+  await openItem(page, 'Kettlebell swing');
+  await tickAll(page, 'Kettlebell swing');
+  await expect(page.locator('.map')).toBeVisible();
+  await expect((await sessionSheet(page)).getByRole('button', { name: /^Switch to/ })).toHaveCount(0);
+  await expect(page.locator('h1.today')).toHaveText('Deadlift day');
+  await sheetUndo(page);
+  await expect((await sessionSheet(page)).getByRole('button', { name: /^Switch to front squat day/ })).toBeVisible();
   expect(await entries(page, 'session_start')).toHaveLength(0);
 });
+async function sheetUndo(page: Page): Promise<void> {
+  await dialog(page, 'Session').getByRole('button', { name: /^Undo: / }).click();
+}
 
-test('5: Finish with 3 items not recorded asks; Skip the rest logs 3 skips and moves nothing', async ({ page }) => {
+test('5: closing with 3 items not recorded asks; Skip the rest logs 3 skips and moves nothing', async ({ page }) => {
   await open(page, '2026-10-12T18:00:00+08:00', ATHLETE_SHAPED);
   await logJumpTest(page);
   for (let i = 0; i < 6; i++) await skipNext(page); // drop jump, trap-bar jump, front squat, push press, pull-up, Romanian deadlift
   const before = await stored(page);
-  await page.getByRole('button', { name: 'Finish session' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Finish' });
-  await expect(sheet.locator('h2')).toHaveText('3 items not recorded');
+  await (await sessionSheet(page)).getByRole('button', { name: /^Close the session/ }).click();
+  const sheet = dialog(page, '3 not logged yet');
   await expect(sheet).toContainText('Nordic curl');
   await expect(sheet).toContainText('2 × 3');
-  await expect(sheet).toContainText('Either way, saving a copy comes next.');
   await expect(sheet.getByRole('button', { name: /Finish without/ })).toHaveCount(0);
-  await sheet.getByRole('button', { name: 'Skip the rest' }).click();
-  await expect(sheet).toContainText('Session finished');
+  await sheet.getByRole('button', { name: 'Skip the rest and finish' }).click();
+  await expect(page.locator('.closing')).toContainText("That's the session.");
   const after = await stored(page);
   const skips = after.log.slice(before.log.length).filter((e) => e.kind === 'skip');
   expect(skips.map((e) => e.log)).toEqual(['nordic', 'abd_iso', 'y_raise'].map((slot) => ({ kind: 'skip', slot, date: '2026-10-12' })));
@@ -103,35 +113,36 @@ test('5: Finish with 3 items not recorded asks; Skip the rest logs 3 skips and m
   expect((await entries(page, 'session_end')).filter((e) => e.date === '2026-10-12')).toHaveLength(1);
 });
 
-test('Finish with nothing left to record logs the end at once and shows the summary', async ({ page }) => {
+// ui_spec_v1_13.md §46: the last exercise finishes the session; before, a Finish button did.
+test('with nothing left to record the session ends at once and shows the summary', async ({ page }) => {
   await open(page, '2026-10-12T18:00:00+08:00', ATHLETE_SHAPED);
-  await page.getByRole('button', { name: 'Day 2', exact: true }).click();
+  await switchDay(page, 2);
   for (let i = 0; i < 8; i++) await skipNext(page);
-  await page.getByRole('button', { name: 'Finish session' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Finish' });
-  await expect(sheet).toContainText('Session finished');
+  await expect(page.locator('.closing')).toContainText("That's the session.");
   expect((await entries(page, 'session_end')).filter((e) => e.date === '2026-10-12')).toHaveLength(1);
 });
 
 test('6, 9: the next day shows the card; the next session waits; Carry on logs into Thursday', async ({ page }) => {
   await startThursday(page);
   await reopenAt(page, '2026-10-16T08:00:00+08:00');
-  const card = page.locator('.unfinished');
-  await expect(card).toContainText("Thu 15 Oct's Day 1 isn't finished");
-  await expect(card).toContainText("1 done · 9 not recorded · started 19:05. Carry on to log the rest into Thursday's session, or close it.");
-  await expect(card).toContainText('Carry on is open until the end of today.');
+  const unfinished = page.locator('.unfinished');
+  await expect(unfinished).toContainText("Thursday's session was left open");
+  await expect(unfinished).toContainText("Thu 15 Oct: 1 done · 9 not logged, started 19:05. Anything you add goes into Thursday's session.");
+  await expect(unfinished).toContainText('You can add to it until the end of today.');
   // 9: the next session cannot start while Thursday's is open.
-  await expect(page.locator('.next-head')).toContainText("Ready once Thursday's session is finished or closed.");
-  await expect(page.getByRole('button', { name: 'Log', exact: true })).toHaveCount(0);
-  await expect(page.locator('.checkin')).toHaveCount(0);
+  await expect(page.locator('.about')).toContainText("Ready once Thursday's session is finished.");
+  await expect(page.locator('.r, .live')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
 
-  await card.getByRole('button', { name: 'Carry on' }).click();
-  await expect(page.locator('.status-line')).toContainText("Thu 15 Oct's session, carried on · Day 1");
-  await item(page, 'Drop jump').getByRole('button', { name: 'Done', exact: true }).click();
+  await unfinished.getByRole('button', { name: 'Carry on' }).click();
+  await expect(page.locator('.eyebrow')).toHaveText("Thu 15 Oct's session, carried on");
+  await openItem(page, 'Drop jump');
+  await tick(page, 'Drop jump');
   const dj = (await entries(page, 'fixed')).at(-1)!;
   expect(dj.date).toBe('2026-10-15');
+  await tab(page, 'History');
   await expect(week(page, 5).locator('.week-head')).toContainText('1 session');
-  await expect(week(page, 5).getByRole('button', { name: /Thu 15 Oct/ })).toContainText('2 done · 8 not recorded');
+  await expect(week(page, 5).getByRole('button', { name: /Thu 15 Oct/ })).toContainText('2 done · 8 not logged');
 });
 
 test('7: two days later there is no card and nothing is logged; past midnight a live session stays dated D', async ({ page }) => {
@@ -139,31 +150,35 @@ test('7: two days later there is no card and nothing is logged; past midnight a 
   // Past midnight with the app open: still live, still Thursday's.
   await page.clock.setSystemTime(new Date('2026-10-15T23:59:00+08:00'));
   await page.clock.runFor(120_000);
-  await expect(page.locator('.status-line')).toContainText("Thu 15 Oct's session, carried on");
+  await expect(page.locator('.eyebrow')).toHaveText("Thu 15 Oct's session, carried on");
   await expect(page.locator('.unfinished')).toHaveCount(0);
-  await item(page, 'Drop jump').getByRole('button', { name: 'Done', exact: true }).click();
+  await openItem(page, 'Drop jump');
+  await tick(page, 'Drop jump');
   expect((await entries(page, 'fixed')).at(-1)!.date).toBe('2026-10-15');
 
   const n = (await stored(page)).log.length;
   await reopenAt(page, '2026-10-17T08:00:00+08:00');
   await expect(page.locator('.unfinished')).toHaveCount(0);
-  await expect(page.locator('.status-line')).toHaveText('No session today. Last session: Day 1 on Thu 15 Oct.');
+  await expect(await sessionSheet(page)).toContainText('Front squat day is next in turn. Last session: front squat day, Thu 15 Oct.');
+  await dismiss(page);
   expect((await stored(page)).log.length).toBe(n);
+  await tab(page, 'History');
   await page.getByRole('button', { name: /Thu 15 Oct/ }).click();
-  await expect(page.locator('.not-recorded')).toContainText('Not recorded (8)');
+  await expect(page.locator('.summary')).toContainText('8 not logged');
+  await expect(page.locator('.summary')).toContainText('Left open. It was never closed');
 });
 
 test('8: Close it asks the not-recorded question, then logs one end; pressing it twice logs one', async ({ page }) => {
   await startThursday(page);
   await reopenAt(page, '2026-10-16T08:00:00+08:00');
   await page.getByRole('button', { name: 'Close it' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Finish' });
-  await expect(sheet.locator('h2')).toHaveText('9 items not recorded');
+  const sheet = dialog(page, '9 not logged yet');
+  await expect(sheet).toBeVisible();
   // Dismissed, then pressed again.
   await page.locator('.sheet-wrap').click({ position: { x: 10, y: 10 } });
   await page.getByRole('button', { name: 'Close it' }).click();
-  await sheet.getByRole('button', { name: 'Skip the rest' }).click();
-  await expect(sheet).toContainText('Session finished');
+  await sheet.getByRole('button', { name: 'Skip the rest and finish' }).click();
+  await expect(page.locator('.closing')).toContainText("That's the session.");
   const ends = await entries(page, 'session_end');
   expect(ends.filter((e) => e.date === '2026-10-15')).toHaveLength(1);
   await reopenAt(page, '2026-10-16T09:00:00+08:00');
@@ -173,7 +188,8 @@ test('8: Close it asks the not-recorded question, then logs one end; pressing it
 
 test('10: Add a missed session: yesterday by default, range refused, Day 1 then the next session is Day 2', async ({ page }) => {
   await open(page, SAT_10_OCT, ATHLETE_SHAPED);
-  await page.getByRole('button', { name: 'Add a missed session' }).click();
+  await tab(page, 'History');
+  await openAdd(page);
   await expect(page.locator('.date-face')).toHaveText('Fri 9 Oct 2026');
   await expect(page.getByText('Any day from Mon 14 Sep up to today.')).toBeVisible();
   await expectNoNumericDate(page);
@@ -184,75 +200,73 @@ test('10: Add a missed session: yesterday by default, range refused, Day 1 then 
     await expect(page.locator('.date-face')).toHaveText('Fri 9 Oct 2026');
   }
   await picker.fill('2026-10-09');
-  await expect(page.getByRole('radio', { name: /Day 1/ })).toHaveAttribute('aria-checked', 'true');
-  await expect(page.getByRole('radio', { name: /Day 1/ })).toContainText('Next in your rotation on Fri 9 Oct');
-  await expect(page.getByRole('radio', { name: /Day 2/ })).toContainText('Your last Day 2 was Thu 8 Oct');
+  await expect(page.getByRole('radio', { name: /Front squat day/ })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('radio', { name: /Front squat day/ })).toContainText('Next in your rotation on Fri 9 Oct');
+  await expect(page.getByRole('radio', { name: /Deadlift day/ })).toContainText('Your last was Thu 8 Oct');
   await page.getByRole('button', { name: 'Next: enter what you did' }).click();
 
-  await expect(page.locator('.mode.edit')).toContainText('Adding Fri 9 Oct · Day 1.');
-  const fs = item(page, 'Front squat');
-  await expect(fs).toContainText('Medium week · 82.5 kg · 3 × 3');
-  await fs.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(dialog(page, 'Add front squat day')).toContainText('Fri 9 Oct. Nothing is saved until you check the changes.');
+  await expect(line(page, 'front_squat')).toContainText('Medium week · 82.5 kg · 3 × 3');
+  const fs = await correct(page, 'front_squat');
   await more(fs, 'Reps, last set', 4);
-  await fs.getByRole('radio', { name: '2' }).click();
-  await fs.getByRole('button', { name: 'Apply' }).click();
-  await item(page, 'Romanian deadlift').getByRole('button', { name: 'Skip', exact: true }).click();
-  await item(page, 'Romanian deadlift').getByRole('button', { name: 'Time' }).click();
-  await page.getByRole('button', { name: 'Review changes (2)' }).click();
+  await fs.getByRole('button', { name: '2', exact: true }).click();
+  await fs.getByRole('button', { name: 'Add it' }).click();
+  await (await correct(page, 'rdl')).getByRole('button', { name: 'Skip it' }).click();
+  await dialog(page).getByRole('button', { name: 'Out of time' }).click();
+  await page.getByRole('button', { name: 'Check changes (2)' }).click();
   const sheet = page.getByRole('dialog', { name: 'Check the change' });
-  await expect(sheet).toContainText('Fri 9 Oct · Day 1 added · 1 done, 1 skipped');
+  await expect(sheet).toContainText('Fri 9 Oct · front squat day added · 1 done, 1 skipped');
   await expect(sheet).toContainText('Your next session: Day 1 → Day 2');
-  await sheet.getByRole('button', { name: 'Save correction' }).click();
-  await expect(page.locator('.next-head h2')).toContainText('Day 2');
-  await expect(page.getByRole('button', { name: /Fri 9 Oct/ })).toContainText('Day 1 · 1 done · 1 skipped · 8 not recorded');
+  await sheet.getByRole('button', { name: 'Save changes' }).click();
+  // Back on History, where the added session now is.
+  await expect(page.getByRole('button', { name: /Fri 9 Oct/ })).toContainText(/Front squat day.*1 done · 1 skipped · 8 not logged/);
+  await tab(page, 'Today');
+  await expect(page.locator('h1.today')).toHaveText('Deadlift day');
   const added = (await entries(page, 'correction')).at(-1)!;
   expect(added.log.on).toBe('2026-10-09');
 });
 
 test('11: a date that already has a session offers Add to that session; no duplicate unless chosen', async ({ page }) => {
   await open(page, SAT_10_OCT, ATHLETE_SHAPED);
-  await page.getByRole('button', { name: 'Add a missed session' }).click();
+  await tab(page, 'History');
+  await openAdd(page);
   await page.getByLabel('When did you train?').fill('2026-10-08');
-  await expect(page.locator('.attention')).toContainText('Thu 8 Oct already has Day 2');
+  await expect(page.locator('.attention')).toContainText('Thu 8 Oct already has deadlift day');
   await expect(page.getByRole('button', { name: 'Next: enter what you did' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Add to that session' }).click();
-  await expect(page.locator('.mode.edit')).toContainText('Editing Thu 8 Oct.');
+  await expect(dialog(page, 'Edit deadlift day')).toContainText('Thu 8 Oct.');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await page.getByRole('button', { name: '‹ Today' }).click();
+  await page.getByRole('button', { name: '‹ History' }).click();
   await expect(week(page, 4).locator('.week-head')).toContainText('2 sessions');
 
-  await page.getByRole('button', { name: 'Add a missed session' }).click();
+  await openAdd(page);
   await page.getByLabel('When did you train?').fill('2026-10-08');
   await page.getByRole('button', { name: 'Add a separate session' }).click();
-  await page.getByRole('radio', { name: /Day 1/ }).click();
+  await page.getByRole('radio', { name: /Front squat day/ }).click();
   await page.getByRole('button', { name: 'Next: enter what you did' }).click();
-  const cmj = item(page, 'Jump test');
-  await cmj.getByRole('button', { name: 'Add', exact: true }).click();
-  await cmj.getByLabel('Jump height, average of 3', { exact: true }).fill('44');
-  await cmj.getByRole('button', { name: 'Apply' }).click();
-  await page.getByRole('button', { name: 'Review changes (1)' }).click();
-  await page.getByRole('dialog', { name: 'Check the change' }).getByRole('button', { name: 'Save correction' }).click();
+  await addJumpTest(page, '44');
+  await saveChanges(page);
   await expect(week(page, 4).locator('.week-head')).toContainText('3 sessions');
   await expect(week(page, 4).getByRole('button', { name: /Thu 8 Oct/ })).toHaveCount(2);
 });
 
 test('12: Remove this session previews every knock-on; then it is gone and the next session follows the rotation', async ({ page }) => {
   await open(page, SAT_10_OCT, ATHLETE_SHAPED);
+  await tab(page, 'History');
   await page.getByRole('button', { name: /Thu 8 Oct/ }).click();
-  await page.getByRole('button', { name: 'Edit session' }).click();
-  await page.getByRole('button', { name: 'Remove this session' }).click();
-  await expect(page.getByText('This session will be removed')).toBeVisible();
-  await page.getByRole('button', { name: 'Review changes (1)' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Check the change' });
-  await expect(sheet).toContainText('Thu 8 Oct · Day 2 removed');
+  const sheet = await askToRemove(page);
+  await expect(sheet).toContainText('Thu 8 Oct · Deadlift day, with everything logged in it');
   await expect(sheet).toContainText('Your next session: Day 1 → Day 2');
   await expect(sheet).toContainText('Deadlift next session: Medium week 122.5 kg → Light week 115 kg');
-  await sheet.getByRole('button', { name: 'Save correction' }).click();
-  await expect(page.locator('.today-date')).toBeVisible();
-  await expect(page.getByRole('button', { name: /Thu 8 Oct/ })).toHaveCount(0);
+  // Kept on second thoughts, then removed.
+  await sheet.getByRole('button', { name: 'Keep it' }).click();
+  await expect(page.locator('.rec-title')).toHaveText('Deadlift day');
+  await (await askToRemove(page)).getByRole('button', { name: 'Remove it' }).click();
   await expect(week(page, 4).locator('.week-head')).toContainText('1 session');
-  await expect(page.locator('.next-head h2')).toContainText('Day 2');
-  await expect(page.locator('.status-line')).toHaveText('No session today. Last session: Day 1 on Tue 6 Oct.');
+  await expect(page.getByRole('button', { name: /Thu 8 Oct/ })).toHaveCount(0);
+  await tab(page, 'Today');
+  await expect(page.locator('h1.today')).toHaveText('Deadlift day');
+  await expect(await sessionSheet(page)).toContainText('Deadlift day is next in turn. Last session: front squat day, Tue 6 Oct.');
 });
 
 test('13: no session logged before release 1.1 produces the card', async ({ page }) => {
@@ -264,65 +278,72 @@ test('13: no session logged before release 1.1 produces the card', async ({ page
   await logJumpTest(page);
   await reopenAt(page, '2026-10-11T08:00:00+08:00');
   await expect(page.locator('.unfinished')).toHaveCount(0);
-  await expect(page.locator('.next-head')).toContainText('Next session');
-  await expect(page.getByRole('button', { name: /Sat 10 Oct/ })).toContainText('1 done · 9 not recorded');
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
+  await tab(page, 'History');
+  await expect(page.getByRole('button', { name: /Sat 10 Oct/ })).toContainText('1 done · 9 not logged');
 });
 
-test('14: after Finish today: Done today, one line for the session, the next session read-only with Start it today', async ({ page }) => {
+test('14: after closing today: the closing card, the session\'s own list, the next session read-only with Start it today', async ({ page }) => {
   await open(page, '2026-10-12T18:00:00+08:00', ATHLETE_SHAPED);
   await logJumpTest(page);
-  await page.getByRole('button', { name: 'Finish session' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Finish' });
-  await sheet.getByRole('button', { name: 'Skip the rest' }).click();
-  await sheet.getByRole('button', { name: 'Done', exact: true }).click();
-  // Backup is off, so the save-a-copy panel opened by itself.
-  await page.getByRole('button', { name: 'Back to Today' }).click();
-  await expect(page.locator('.status-line')).toHaveText(/^Done today · Day 1/);
-  const row = page.locator('.screen-today > .hist-week').first().getByRole('button', { name: /Mon 12 Oct/ });
-  await expect(row).toContainText('Day 1 · 1 done · 9 skipped');
-  // The front squat was skipped, so the rotation still offers Day 1.
-  await expect(page.locator('.next-head')).toContainText('Next session · loads assume your training maxes hold');
-  await expect(page.locator('.next-head h2')).toContainText('Day 1');
-  await expect(page.getByRole('button', { name: 'Log', exact: true })).toHaveCount(0);
-  await row.click();
-  await expect(page.locator('.rec-title')).toHaveText('Mon 12 Oct 2026');
-  await page.getByRole('button', { name: '‹ Today' }).click();
-  await page.getByRole('button', { name: 'Start it today' }).click();
-  await expect(page.locator('.seg')).toHaveCount(1);
-  await expect(item(page, 'Jump test').getByRole('button', { name: 'Log', exact: true })).toBeVisible();
+  await closeSession(page);
+  await expect(page.locator('h1.today')).toHaveText('Front squat day');
+  await expect(page.locator('.closing')).toContainText('1 done · 9 skipped');
+  // Backup is off, so the one main button leads to saving a copy.
+  await page.locator('.closing').getByRole('button', { name: 'Back up now' }).click();
+  await expect(dialog(page, 'Save a copy').getByRole('button', { name: 'Export a copy' })).toBeVisible();
+  await dismiss(page);
+  // It is still the finished session after a reload, with nothing to tick.
+  await page.reload();
+  await expect(page.locator('.closing')).toBeVisible();
+  await expect(page.locator('.set')).toHaveCount(0);
+  await page.locator('.done-row .open').click();
+  await expect(page.locator('[data-done="cmj"]')).toContainText('45 cm');
+  await dismiss(page);
+  // The front squat was skipped, so the rotation still offers Day 1. No date is given for it.
+  const next = page.locator('.next').getByRole('button');
+  await expect(next).toContainText('Front squat day');
+  await next.click();
+  await expect(dialog(page)).toContainText('The weights assume your maxes stay where they are.');
+  await expectNoNumericDate(page);
+  await dialog(page).getByRole('button', { name: 'Start it today' }).click();
+  await expect((await sessionSheet(page)).getByRole('button', { name: /^Switch to/ })).toBeVisible();
+  await dismiss(page);
+  await openItem(page, 'Jump test');
+  await expect(card(page, 'Jump test').getByRole('button', { name: /^Done/ })).toBeVisible();
+  // The finished one is in History as a record.
+  await tab(page, 'History');
+  await page.getByRole('button', { name: /Mon 12 Oct/ }).click();
+  await expect(page.locator('.rec-title')).toHaveText('Front squat day');
 });
 
 test('15: weeks without sessions fold; the current week reads "no sessions yet"; Block 2 doses render', async ({ page }) => {
   await open(page, '2026-11-12T08:00:00+08:00', ATHLETE_SHAPED);
+  await tab(page, 'History');
   await expect(page.locator('.hist-empty')).toHaveText(['Week 9 · no sessions yet', 'Weeks 6 to 8 · no sessions']);
   await page.getByRole('button', { name: 'Show earlier weeks' }).click();
   await expect(page.locator('.hist-empty')).toHaveText(['Week 9 · no sessions yet', 'Weeks 5 to 8 · no sessions']);
   await expect(page.locator('.week-head')).toHaveCount(3);
+  await tab(page, 'Today');
   // A Block 2 Day 1 (config v1.6): the skater bound keeps its dose; drop landings have left the programme.
-  await expect(page.locator('.next-card', { hasText: 'Skater bound' })).toContainText('2 × 4 each side · stuck landing');
-  await expect(page.locator('.next-card', { hasText: 'Drop landing' })).toHaveCount(0);
+  await expect(row(page, 'Skater bound')).toContainText('2 sets of 4 each side · stuck landing');
+  await expect(page.locator('.r', { hasText: 'Drop landing' })).toHaveCount(0);
 });
 
 test('16: export, then import, restores exactly, with added and removed sessions listed in plain words', async ({ page }) => {
   await open(page, SAT_10_OCT, ATHLETE_SHAPED);
+  await tab(page, 'History');
   // Remove 3 Oct, add 9 Oct.
   await page.getByRole('button', { name: /Sat 3 Oct/ }).click();
-  await page.getByRole('button', { name: 'Edit session' }).click();
-  await page.getByRole('button', { name: 'Remove this session' }).click();
-  await page.getByRole('button', { name: 'Review changes (1)' }).click();
-  await page.getByRole('dialog', { name: 'Check the change' }).getByRole('button', { name: 'Save correction' }).click();
-  await page.getByRole('button', { name: 'Add a missed session' }).click();
+  await (await askToRemove(page)).getByRole('button', { name: 'Remove it' }).click();
+  await openAdd(page);
   await page.getByRole('button', { name: 'Next: enter what you did' }).click();
-  const cmj = item(page, 'Jump test');
-  await cmj.getByRole('button', { name: 'Add', exact: true }).click();
-  await cmj.getByLabel('Jump height, average of 3', { exact: true }).fill('44');
-  await cmj.getByRole('button', { name: 'Apply' }).click();
-  await page.getByRole('button', { name: 'Review changes (1)' }).click();
-  await page.getByRole('dialog', { name: 'Check the change' }).getByRole('button', { name: 'Save correction' }).click();
+  await addJumpTest(page, '44');
+  await saveChanges(page);
   const before = await page.evaluate(() => localStorage.getItem('acro-base-sc/state'));
 
-  await page.getByRole('button', { name: 'Backup', exact: true }).click();
-  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export log' }).click()]);
+  await tab(page, 'More');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /^Export a copy/ }).click()]);
   const path = await download.path();
   const text = await (await import('node:fs/promises' as string)).readFile(path, 'utf8') as string;
   expect(text).toContain('## Corrections');
@@ -331,8 +352,9 @@ test('16: export, then import, restores exactly, with added and removed sessions
 
   // Wipe the phone's copy, then import the file.
   await page.evaluate(() => localStorage.setItem('acro-base-sc/state', '{"bad":true}'));
-  page.once('dialog', (d) => void d.accept());
   await page.locator('input[type="file"]').setInputFiles(path);
+  await dialog(page, 'Replace what is on this phone?').getByRole('button', { name: 'Replace it' }).click();
+  await tab(page, 'History');
   await expect(page.getByRole('button', { name: /Fri 9 Oct/ })).toBeVisible();
   const after = await page.evaluate(() => localStorage.getItem('acro-base-sc/state'));
   expect(JSON.parse(after!)).toEqual(JSON.parse(before!));
@@ -341,46 +363,43 @@ test('16: export, then import, restores exactly, with added and removed sessions
 
 test('18: dumbbell loads stop at 2 and 40 kg; typing 42 or 0 is refused', async ({ page }) => {
   await open(page, SAT_10_OCT, ATHLETE_SHAPED);
-  await openBlock(page, 'Dumbbell push press');
-  const pp = item(page, 'Dumbbell push press');
-  const load = pp.getByLabel('Load', { exact: true });
+  await openItem(page, 'Dumbbell push press');
+  await card(page, 'Dumbbell push press').locator('.set.now .w').click();
+  const pp = dialog(page);
+  const load = pp.getByLabel('Weight', { exact: true });
   await load.fill('40');
-  await pp.getByRole('button', { name: 'Load: more' }).click();
+  await pp.getByRole('button', { name: 'Weight: more' }).click();
   await expect(load).toHaveValue('40');
   await load.fill('2');
-  await pp.getByRole('button', { name: 'Load: less' }).click();
+  await pp.getByRole('button', { name: 'Weight: less' }).click();
   await expect(load).toHaveValue('2');
-  await pp.getByLabel('Reps, last set', { exact: true }).fill('7');
-  await pp.getByRole('radio', { name: '2' }).click();
   for (const bad of ['42', '0']) {
     await load.fill(bad);
-    await pp.getByRole('button', { name: 'Log', exact: true }).click();
+    await pp.getByRole('button', { name: 'Save' }).click();
     await expect(pp.getByText('Your dumbbells run 2 to 40 kg.')).toBeVisible();
   }
+  await dismiss(page);
   expect(await entries(page, 'slot')).toHaveLength((JSON.parse(ATHLETE_SHAPED) as { log: { kind: string }[] }).log.filter((e) => e.kind === 'slot').length);
   // The chest-supported row is not held to the dumbbell range.
-  await page.getByRole('button', { name: 'Day 2', exact: true }).click();
-  await openBlock(page, 'Chest-supported row');
-  const row = item(page, 'Chest-supported row');
-  await row.getByLabel('Load', { exact: true }).fill('60');
-  await row.getByRole('button', { name: 'Load: more' }).click();
-  await expect(row.getByLabel('Load', { exact: true })).toHaveValue('62');
+  await switchDay(page, 2);
+  await openItem(page, 'Chest-supported row');
+  await setWeight(page, 'Chest-supported row', '60');
+  await card(page, 'Chest-supported row').locator('.set.now .w, .set.todo .w').first().click();
+  await dialog(page).getByRole('button', { name: 'Weight: more' }).click();
+  await expect(dialog(page).getByLabel('Weight', { exact: true })).toHaveValue('62');
 });
 
 for (const [date, week, jumps] of [['2026-11-09', 9, 6], ['2026-12-21', 15, 9], ['2027-01-25', 20, 12]] as const) {
   test(`19: week ${week} Day 1 (an old ladder week): "Drop jump · ${jumps} jumps · 51 cm box", no ladder`, async ({ page }) => {
     await open(page, `${date}T08:00:00+08:00`, ATHLETE_SHAPED);
-    await expect(page.locator('.next-head h2')).toContainText('Day 1');
-    await expect(page.locator('.dateline')).toContainText(`Week ${week} of 25`);
-    const line = page.locator('.next-card .line', { hasText: 'Drop jump' }).first();
-    await expect(line.locator('.nm')).toHaveText('Drop jump');
-    await expect(line.locator('.dt')).toHaveText(`${jumps} jumps · 51 cm box`);
+    await expect(page.locator('h1.today')).toHaveText('Front squat day');
+    await expect(page.locator('.eyebrow')).toContainText(`Week ${week} of 25`);
+    await expect(row(page, 'Drop jump').locator('.s')).toContainText(`${jumps} jumps · 51 cm box`);
     await expect(page.getByText(/ladder/i)).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^(20|30|40) cm$/ })).toHaveCount(0);
     // Opened, the item reads the same and has no height to choose.
-    await line.click();
-    const dj = item(page, 'Drop jump');
-    await expect(dj.locator('.rx')).toContainText(`${jumps} jumps · 51 cm box`);
+    await openItem(page, 'Drop jump');
+    await expect(card(page, 'Drop jump').locator('.sub')).toContainText(`${jumps} jumps · 51 cm box`);
   });
 }
 
@@ -397,25 +416,18 @@ test('the one box with automatic backup on: the app starts and logs the height o
   await page.route('https://api.github.com/**', (route) => route.abort());
   await page.addInitScript(() => localStorage.setItem('acro-base-sc/sync', JSON.stringify({ owner: 'someone', repo: 'private-logs', token: 'not-a-real-token' })));
   await open(page, '2026-09-21T08:00:00+08:00');
-  await expect(page.locator('.next-head')).toBeVisible();
   expect((await entries(page, 'depth_jump_height')).map((e) => e.log.height_cm)).toEqual([51]);
 });
 
 test('Start it today offers the rotation\'s next day, not the day just finished', async ({ page }) => {
   await open(page, '2026-10-12T18:00:00+08:00', ATHLETE_SHAPED);
-  await openBlock(page, 'Front squat');
-  const fs = item(page, 'Front squat');
-  await more(fs, 'Reps, last set', 4);
-  await fs.getByRole('radio', { name: '2' }).click();
-  await fs.getByRole('button', { name: 'Log', exact: true }).click();
-  await fs.getByRole('button', { name: 'All done' }).click();
-  await page.getByRole('button', { name: 'Finish session' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Finish' });
-  await sheet.getByRole('button', { name: 'Skip the rest' }).click();
-  await sheet.getByRole('button', { name: 'Done', exact: true }).click();
-  await page.getByRole('button', { name: 'Back to Today' }).click();
-  await expect(page.locator('.next-head h2')).toContainText('Day 2');
-  await page.getByRole('button', { name: 'Start it today' }).click();
-  await expect(page.locator('.next-head h2')).toContainText('Day 2');
-  await expect(page.getByRole('button', { name: 'Day 2', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await openItem(page, 'Front squat');
+  await tickAll(page, 'Front squat');
+  await answer(page, 'Front squat', { reps: 6, left: '2' });
+  await closeSession(page);
+  await expect(page.locator('.next')).toContainText('Deadlift day');
+  await page.locator('.next').getByRole('button').click();
+  await dialog(page).getByRole('button', { name: 'Start it today' }).click();
+  await expect(page.locator('h1.today')).toHaveText('Deadlift day');
+  await expect(await sessionSheet(page)).toContainText('Switch to front squat day');
 });

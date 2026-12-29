@@ -64,10 +64,10 @@ describe('sessions and History (§11, test 2)', () => {
     expect(w4.kind === 'week' && w4.sessions.map((g) => g.date)).toEqual(['2026-10-08', '2026-10-06']);
   });
 
-  it('the 8 Oct row reads "Day 2 · 2 done · 6 not recorded"', () => {
+  it('the 8 Oct row reads "Day 2 · 2 done · 6 not logged"', () => {
     const g = groups.find((x) => x.date === '2026-10-08')!;
     const r = recordOf(h, INITIAL_STATE, ATHLETE, cfg, g);
-    expect(`Day ${r.day} · ${countsText(r.counts)}`).toBe('Day 2 · 2 done · 6 not recorded');
+    expect(`Day ${r.day} · ${countsText(r.counts)}`).toBe('Day 2 · 2 done · 6 not logged');
   });
 
   it('on every row, done, skipped and not recorded add up to the planned items', () => {
@@ -78,9 +78,9 @@ describe('sessions and History (§11, test 2)', () => {
     }
   });
 
-  it('release 1 counted skips apart from "logged": 7 done, 2 skipped, 1 not recorded', () => {
-    expect(countsText({ planned: 10, done: 7, skipped: 2, notRecorded: 1 })).toBe('7 done · 2 skipped · 1 not recorded');
-    expect(countsText({ planned: 8, done: 2, skipped: 0, notRecorded: 6 })).toBe('2 done · 6 not recorded');
+  it('release 1 counted skips apart from "logged": 7 done, 2 skipped, 1 not logged', () => {
+    expect(countsText({ planned: 10, done: 7, skipped: 2, notRecorded: 1 })).toBe('7 done · 2 skipped · 1 not logged');
+    expect(countsText({ planned: 8, done: 2, skipped: 0, notRecorded: 6 })).toBe('2 done · 6 not logged');
   });
 
   it('the 6 Oct record passes release 1 test 1', () => {
@@ -89,7 +89,7 @@ describe('sessions and History (§11, test 2)', () => {
     expect(r.source).toBe('rebuilt');
     const row = r.rows.find((x) => x.item.slot === 'front_squat')!;
     expect(plannedText(row.item)).toBe('Light week · 77.5 kg · 3 × 4');
-    expect(didText(row.step!.item.log, cfg)).toBe('80 kg · last set 8, 1 left');
+    expect(didText(row.step!.item.log, cfg)).toBe('80 kg × 8 on the last set, 1 left');
   });
 
   it('Q27: on 21 Sep (rebuilt plan, no ladder) the ladder entry counts as the drop jump', () => {
@@ -101,7 +101,7 @@ describe('sessions and History (§11, test 2)', () => {
     expect(row.status).toBe('done');
     expect(row.viaLadder).toBe(true);
     expect(r.extras.map((s) => s.item.log.kind)).toEqual(['depth_jump_height']);
-    expect(countsText(r.counts)).toBe('9 done · 1 not recorded');
+    expect(countsText(r.counts)).toBe('9 done · 1 not logged');
   });
 
   it('Q27 applies only to rebuilt plans', () => {
