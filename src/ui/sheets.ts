@@ -10,7 +10,7 @@ import { calculator, h, stepper, type Child } from './dom';
 import { answering, exerciseOf, hasLoad, loadAt, pendingWork, repsAt, tickedCount, totalSets, WARMUP } from './draft';
 import { rampText, setsLine } from './exercise';
 import type { LiveItem } from './live';
-import { clockText, didText, displayName, FLARE_PROTOCOL, loadRange, loadStep, midName, NO_CHANGE, outcomeLine, prettyDate, SKIP_LABEL, type RecordRow, type RecordView } from './model';
+import { clockText, didText, displayName, FLARE_PROTOCOL, loadRange, loadStep, midName, NO_CHANGE, outcomeLine, prettyDate, SKIP_LABEL, timeLines, type RecordRow, type RecordView } from './model';
 import { everythingSheet, saveCopySheet, setupSheet, tmSheet } from './more';
 import { guidance, PER_HAND, planLine, RIR_OPTIONS, type Spec } from './spec';
 
@@ -18,15 +18,11 @@ const REASONS: (SkipReason | undefined)[] = ['time', 'tissue', 'equipment', 'fat
 const sub = (t: string): HTMLElement => h('p', { class: 'sub' }, t);
 const lower = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
 
-/** The programme's own running-long and short-session lines for this day, as written. A block may carry its own. */
+/** The programme's own running-long and short-session lines for this day, as written. A span of weeks or a block may carry its own. */
 export function shortLines(ctx: Ctx): { short?: string; long?: string } {
   const s = ctx.live?.session;
   if (!s || s.kind !== 'session') return {};
-  const text = ctx.config.text ?? {};
-  const own = (key: string): string | undefined => text[`${key}_${s.mesocycle}`] ?? text[key];
-  const long = own(`session_note_day${s.day}`) ?? text.session_note;
-  const short = s.mesocycle === 'TAPER' ? undefined : own(`short_day${s.day}`);
-  return { ...(short ? { short } : {}), ...(long ? { long } : {}) };
+  return timeLines(ctx.config, s);
 }
 
 /** "1 of 3 sets done", when some are. */

@@ -732,3 +732,51 @@ Format:
 - **Blocked:** Nothing.
 - **Ruling:** Builder's choice, on the product owner's (coordinator's) instruction to go ahead on the builder's own recommendations; for the product owner to accept or change: Back up now on the finished screen opens a Save a copy sheet.
 - **Spec revision:** ui_spec_v1_13.md §53
+
+## Q92 — the three overhead presses in weeks 17 to 19
+- **Raised:** 2026-12-31, athlete, after an independent review of which day each overhead press should be on; he approved the change the same day and asked for the app to follow (design amendment v3.13)
+- **Where:** programme_config_v1_15.json `templates.M34`, `text`; engine A.47, A.48, A.50
+- **Question:** How should the light push press, the heavy push press and the strict press be laid out for the rest of Block 3, and can the config say it without a new engine rule?
+- **Blocked:** Nothing.
+- **Ruling:** Athlete approved 31 Dec 2026 (design rationale v3.13), for programme weeks 17 to 19 only (4 to 24 Jan 2027). Day 1: the explosive DB push press returns to the explosive block, 3 × 3; the last upper pair is the strict press, 3 sets, with the pull-up, 3 sets (dumbbells in weeks 17 and 19, the one-arm landmine press in week 18, each with its own record as before); the DB push press strength thread leaves Day 1. Day 2: the explosive DB push press leaves; the DB push press strength thread, 2 sets, is its own block after the split squat jump and before the deadlift; the strict press leaves and the row, 3 sets, stands alone. Minutes shown: Day 1 about 73 (76 in week 18), Day 2 about 68 (70 in week 18). Weeks 17 to 19 have their own running-long and short-session lines. Week 16, week 15, Block 4, the taper and Blocks 1 and 2 keep their sessions to the word. No engine rule is added: the template uses `from_week` and `until_week` (A.48), `alternate.slot` (A.47) and `target_min_by_week` (A.50) as they stand, with one copy of an item or block for each week window, as config v1.14 did. No slot changes, so every load record, streak and step rule is as it was and every log replays to the same state under config v1.15 and v1.16. The strict press item on Day 1 carries the same B-week list as on Day 2 (16, 18, 20, 22, 24); only week 18 falls inside its window. The programme owner authorised the new versioned spec files for this release; no existing spec file was edited. Built on a branch with a pull request, not merged: merging deploys to the athlete's phone, which he has not yet approved.
+- **Spec revision:** programme_config_v1_16.json; engine_test_vectors_v1_16.json `templates`, `audit_trims`, `alternate_weeks.items` and `pinned.default`; ui_spec_v1_14.md §55
+
+## Q93 — a running-long or short-session line for some weeks of a block
+- **Raised:** 2026-12-31, builder, release 4.1
+- **Where:** ui_spec_v1_10.md §36; programme_config_v1_15.json `text`
+- **Question:** The four lines can be keyed by block only (`session_note_day1_M3`). Weeks 17 to 19 need their own, and week 16, in the same block, must keep today's. How should a line be keyed by programme week?
+- **Blocked:** Nothing.
+- **Ruling:** Builder's choice, the smallest display-only one found; for the programme owner to accept or change: a `text` key may end in `_w` and a week span, `session_note_day1_w17-19`, the span written as in `reps_by_week` and `target_min_by_week`. The interface reads the first week line that covers the session's week, then the block's line, then the shared line. It is an interface rule, like the per-block keys before it: the engine reads no text (A.39), `text` stays a plain map of words, and the config parser is unchanged, so a release that does not know these keys still loads the config and shows the block's line. A new top-level config field was the alternative and was not taken, because an older release refuses a config with a field it does not know.
+- **Spec revision:** ui_spec_v1_14.md §55; programme_config_v1_16.json `text`
+
+## Q94 — which day a lone B-week press belongs to
+- **Raised:** 2026-12-31, builder, release 4.1, checking the slots that are now on both days across weeks (failing test first: tests/release41.test.ts, e2e/release41.e2e.ts)
+- **Where:** engine_spec_v1_14.md A.48 "Which day a log belongs to"; A.47; src/ui/model.ts `dayFor`
+- **Question:** Release 3.8 taught the lookup to read the items in force that week. It compares the logged slot with each item's own slot. The one-arm landmine press is never an item's own slot: it stands in for the dumbbell strict press on B weeks and is logged under its own id. A session holding only that press, with no start, main lift or end, got no day and was titled "Session". The heavy push press and the dumbbell strict press already read correctly in every week.
+- **Blocked:** Nothing.
+- **Ruling:** Builder's fix, for the programme owner to accept or change: a stand-in counts as the item it stands in for. The lookup now tries, in order, the items in force that week read as the slot they are that week; the items in force that week under either of their two slots; every week's items under either slot. The gap was there from release 3.7 for every B week, week 16 included, so such a session dated before 4 Jan 2027 now gets its day (the deadlift day) where it had none. A session that has a start, a main lift or an end is not affected. Checked against the athlete's backup of 31 Dec 2026, outside this repo: every session's date, day, record and History line is the same before and after.
+- **Spec revision:** ui_spec_v1_14.md §55
+
+## Q95 — a week 16 note that still says "weeks 16 to 19"
+- **Raised:** 2026-12-31, builder, release 4.1
+- **Where:** programme_config_v1_16.json `templates.M34.day2`, the explosive DB push press item
+- **Question:** On Day 2 the light push press note reads "Moved here from Day 1 for weeks 16 to 19. First time: pick a light pair you can drive fast, then keep that pair every week." From this release it is on Day 2 in week 16 only. Should the note change?
+- **Blocked:** Nothing.
+- **Ruling:** Left word for word, because the brief for this release is that week 16 reads exactly as it does now, and week 16 ends on 3 Jan 2027. For the programme owner to change if he wants it corrected for the last days of the week. The jump shrug and seated abduction notes, which also say "weeks 16 to 19", are still true.
+- **Spec revision:** None.
+
+## Q96 — the test-single day in weeks 17 to 19
+- **Raised:** 2026-12-31, builder, release 4.1
+- **Where:** engine_spec_v1_14.md A.34; programme_config_v1_16.json `templates.M34`
+- **Question:** A.34 caps every item in the day's last block marked `upper`. In weeks 17 to 19 the Day 2 upper work is two separate blocks, the heavy push press before the deadlift and the row at the end. Which is marked?
+- **Blocked:** Nothing.
+- **Ruling:** Builder's choice, for the programme owner to accept or change: the row's block keeps the mark, so Day 2 still has a last upper block and the row is capped at 2 sets, as it is in week 16; the heavy push press block is not marked, which changes nothing because it is 2 sets already and only the last marked block is read. On Day 1 the marked block is the same one as before, now holding the strict press with the pull-up, both capped at 2. This only matters if a lift first enters Block 3 in weeks 17 to 19, having not been trained in weeks 15 and 16. In weeks 15, 16 and from week 20 the caps fall exactly where they did.
+- **Spec revision:** engine_test_vectors_v1_16.json `audit_trims`; ui_spec_v1_14.md §55
+
+## Q97 — no new engine spec version; minutes written one week at a time
+- **Raised:** 2026-12-31, builder, release 4.1
+- **Where:** engine_spec_v1_14.md A.50; programme_config_v1_16.json `governs`, `templates.M34.*.target_min_by_week`
+- **Question:** Releases 3.6 to 3.8 each added an engine spec version. Does this one need one, and how are minutes given for a single week?
+- **Blocked:** Nothing.
+- **Ruling:** No engine rule is added or changed, so there is no engine_spec_v1_15.md: config v1.16 is governed by engine_spec_v1_14.md and the app still names that spec in every export. What the config now holds for weeks 17 to 19 is written in its own `scope_note`, in ui_spec_v1_14.md §55 and in the vectors. A.50 reads week spans only ("16-19"), so a single week is a span of one: Day 1 "16-16" 65, "17-17" 73, "18-18" 76, "19-19" 73; Day 2 "16-16" 73, "17-17" 68, "18-18" 70, "19-19" 68. The minutes are the programme owner's estimates from the project's pricing rule, to be checked against the app timer.
+- **Spec revision:** programme_config_v1_16.json; engine_test_vectors_v1_16.json `templates`

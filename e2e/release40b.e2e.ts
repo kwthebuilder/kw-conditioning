@@ -161,7 +161,7 @@ test('More: four cards; the weeks as done, doing and next up; the blocks with th
   await expect(p.locator('.block.done')).toHaveCount(2);
   await expect(p.locator('.block.now')).toContainText('Mon 21 Dec to Sun 24 Jan · now, week 2 of 5');
   await expect(p.locator('.block')).toHaveCount(6);
-  await expect(page.locator('[data-card="About"]')).toContainText('v4.0.0');
+  await expect(page.locator('[data-card="About"]')).toContainText('v4.1.0');
   await page.locator('[data-card="Your numbers"]').getByRole('button', { name: /^Deadlift/ }).click();
   await expect(page.locator('.rec-title')).toHaveText('Deadlift');
   await page.getByRole('button', { name: '‹ More' }).click();
