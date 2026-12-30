@@ -19,6 +19,8 @@ import { athleteShapedState } from './fixtures/athleteShaped';
 import { threeBlocksState } from './fixtures/threeBlocks';
 
 const old = parseProgrammeConfig(v114 as unknown);
+/** The config this release shipped. Config v1.16 (release 4.1) changes the sessions of weeks 17 to 19; tests/release41.test.ts covers that. */
+const shipped = parseProgrammeConfig(v115 as unknown);
 const STATE = threeBlocksState();
 const HISTORY = buildHistory(INITIAL_STATE, STATE, cfg);
 const SESSIONS = sessionsFrom(HISTORY, cfg);
@@ -84,9 +86,13 @@ describe('an existing log is unchanged by this release', () => {
     it(`${name} is prescribed the same loads on every date to the taper`, () => {
       for (const date of ['2026-12-26', '2026-12-28', '2026-12-31', '2027-01-07', '2027-01-28', '2027-02-11', '2027-03-02']) {
         for (const day of [1, 2] as const) {
-          const [a, b] = [prescribe(state, old, date, day), prescribe(state, cfg, date, day)];
+          const [a, b] = [prescribe(state, old, date, day), prescribe(state, shipped, date, day)];
           if (a.kind !== 'session' || b.kind !== 'session') throw new Error('expected a session');
-          expect(planSnapshot(b, cfg), `${date} Day ${day}`).toEqual(planSnapshot(a, old));
+          expect(planSnapshot(b, shipped), `${date} Day ${day}`).toEqual(planSnapshot(a, old));
+          // Under the config the app runs now, only weeks 17 to 19 may differ (2027-01-07 is week 17).
+          const now = prescribe(state, cfg, date, day);
+          if (now.kind !== 'session') throw new Error('expected a session');
+          if (date !== '2027-01-07') expect(planSnapshot(now, cfg), `${date} Day ${day}, config now`).toEqual(planSnapshot(a, old));
         }
       }
     });

@@ -92,14 +92,16 @@ describe('B weeks in Blocks 3 and 4: session items, including the stand-in slot 
     const found: string[] = [];
     const t = cfg.templates.M34!;
     for (const d of [t.day1, t.day2]) for (const b of d!.blocks) for (const it of b.items) if (typeof it !== 'string' && it.alternate) found.push(`${it.slot}:${it.alternate.weeks.join(',')}`);
-    expect(found.sort()).toEqual(['cs_row:16,18,20,22,24', 'db_strict_press:16,18,20,22,24', 'deadlift:16,18,20,22,24', 'front_squat:16,18,20,22,24', 'pull_up:16,18,20,22,24']);
+    // config v1.16 (rationale v3.13) keeps one copy of the press and the row for each week window, all with the same B weeks.
+    expect([...new Set(found)].sort()).toEqual(['cs_row:16,18,20,22,24', 'db_strict_press:16,18,20,22,24', 'deadlift:16,18,20,22,24', 'front_squat:16,18,20,22,24', 'pull_up:16,18,20,22,24']);
     expect(cfg.mesocycles.find((m) => m.id === 'M3')!.weeks).toEqual([15, 19]);
     expect(cfg.mesocycles.find((m) => m.id === 'M4')!.weeks).toEqual([20, 24]);
   });
 
   it('on a B week the press item is the landmine press and the dumbbell press is absent, and the reverse on an A week', () => {
     const b = slotsOf(session(patched(), '2026-12-31', 2)).map((i) => i.slot);
-    const a = slotsOf(session(patched(), '2027-01-07', 2)).map((i) => i.slot);
+    // config v1.16 (rationale v3.13): in weeks 17 to 19 the strict press is on Day 1, so the A week read here is week 21.
+    const a = slotsOf(session(patched(), '2027-02-04', 2)).map((i) => i.slot);
     expect(b).toContain('landmine_strict_press');
     expect(b).not.toContain('db_strict_press');
     expect(a).toContain('db_strict_press');
@@ -135,7 +137,9 @@ describe('the two strict presses keep separate records and step after one sessio
     expect(p).toMatchObject({ kind: 'slot', load: null, reps: 6 });
     expect(cfg.slots.landmine_strict_press!.start_hint_kg).toBe(25);
     const logged = apply([lmLog('2026-12-31', 25, 7)]);
-    expect(itemOf(session(logged, '2027-01-14', 2), 'landmine_strict_press').prescription).toMatchObject({ kind: 'slot', load: 25, reps: 6 });
+    // config v1.16 (rationale v3.13): the next B week with the press on Day 2 is week 20; in week 18 it is on Day 1, at the same load.
+    expect(itemOf(session(logged, '2027-01-28', 2), 'landmine_strict_press').prescription).toMatchObject({ kind: 'slot', load: 25, reps: 6 });
+    expect(itemOf(session(logged, '2027-01-14', 1), 'landmine_strict_press').prescription).toMatchObject({ kind: 'slot', load: 25, reps: 6 });
   });
 });
 
@@ -151,12 +155,14 @@ describe('the rest of the approved changes', () => {
   });
 
   it('Day 2: strict press 3 sets with the row 3 sets, as a superset, after the split squat and abduction', () => {
-    const s = session(patched({ lifts: { deadlift: { last_mesocycle: 'M3', last_logged: '2027-01-04', entered_on: '2026-12-24' } } } as StatePatch), '2027-01-07', 2);
+    // config v1.16 (rationale v3.13): in weeks 17 to 19 the strict press is on Day 1 and the row stands alone, so this reads week 21, an A week in Block 4.
+    const s = session(patched({ lifts: { deadlift: { last_mesocycle: 'M4', last_logged: '2027-02-01', entered_on: '2027-01-28' } } } as StatePatch), '2027-02-04', 2);
     const upper = s.blocks.find((b) => b.upper)!;
     expect(upper.superset).toBe(true);
     expect(upper.items.map((i) => (i.kind === 'slot' ? [i.slot, i.template.sets] : i.name))).toEqual([['db_strict_press', 3], ['cs_row', 3]]);
-    // config v1.14 (rationale v3.12): weeks 16 to 19 read about 73 min on Day 2; week 15 and Block 4 keep 68.
-    expect(s.target_min).toBe(73);
+    // config v1.14 (rationale v3.12): week 16 reads about 73 min on Day 2; week 15 and Block 4 keep 68.
+    expect(s.target_min).toBe(68);
+    expect(session(patched(), '2026-12-31', 2).target_min).toBe(73);
     expect(session(patched(), '2026-12-25', 2).target_min).toBe(68);
     expect(session(patched(), '2027-02-04', 2).target_min).toBe(68);
   });

@@ -6,6 +6,7 @@
  */
 import type { IsoDate, LiftId, MesocycleId, Position, ProgrammeConfig, SlotItem, State } from '../config/types';
 import {
+  alternateOn,
   daysBetween,
   defaultDay,
   derivedEqual,
@@ -267,17 +268,45 @@ export function dayFor(steps: readonly ReplayStep[], date: IsoDate, config: Prog
   const week = programmeWeek(config, date);
   // v1.14 (A.48): a slot may move between days part-way through a block, so the items in force that week are read first.
   const inForce = (it: SlotItem): boolean => (it.from_week === undefined || week >= it.from_week) && (it.until_week === undefined || week <= it.until_week);
-  const onlyDay = (slot: string, when: (it: SlotItem) => boolean): SessionDay | undefined => {
-    const on = (items: SlotItem[]): boolean => items.some((it) => it.slot === slot && when(it));
+  // Release 4.1 (ui_spec_v1_14.md §55): on a B week the item is its stand-in slot (A.47), which is logged under its own id.
+  // So: the slot the item is that week; then the item in force under either of its slots; then any week.
+  const anyWeek = (it: SlotItem, slot: string): boolean => it.slot === slot || it.alternate?.slot === slot;
+  const thatWeek = (it: SlotItem, slot: string): boolean => inForce(it) && (alternateOn(it, week)?.slot ?? it.slot) === slot;
+  const inForceEither = (it: SlotItem, slot: string): boolean => inForce(it) && anyWeek(it, slot);
+  const onlyDay = (slot: string, is: (it: SlotItem, slot: string) => boolean): SessionDay | undefined => {
+    const on = (items: SlotItem[]): boolean => items.some((it) => is(it, slot));
     return on(d1) === on(d2) ? undefined : on(d1) ? 1 : 2;
   };
   for (const s of steps) {
     const slot = slotOfLog(s.item.log);
     if (!slot || !ITEM_KINDS.has(s.item.log.kind)) continue;
-    const day = onlyDay(slot, inForce) ?? onlyDay(slot, () => true);
+    const day = onlyDay(slot, thatWeek) ?? onlyDay(slot, inForceEither) ?? onlyDay(slot, anyWeek);
     if (day !== undefined) return day;
   }
   return undefined;
+}
+
+/**
+ * The programme's own running-long and short-session lines for a session,
+ * as written (ui_spec_v1_10.md §36, ui_spec_v1_14.md §55). A line keyed by a
+ * span of programme weeks ("session_note_day1_w17-19") is read first, then
+ * the block's own ("session_note_day1_M3"), then the shared one. The taper
+ * has no short-session line. Display only: no rule reads any of them.
+ */
+export function timeLines(config: ProgrammeConfig, s: { mesocycle: string; day: SessionDay; programme_week: number }): { short?: string; long?: string } {
+  const text = config.text ?? {};
+  const byWeek = (key: string): string | undefined => {
+    for (const [k, v] of Object.entries(text)) {
+      if (!k.startsWith(`${key}_w`)) continue;
+      const m = /^(\d+)-(\d+)$/.exec(k.slice(key.length + 2));
+      if (m && s.programme_week >= Number(m[1]) && s.programme_week <= Number(m[2])) return v;
+    }
+    return undefined;
+  };
+  const own = (key: string): string | undefined => byWeek(key) ?? text[`${key}_${s.mesocycle}`] ?? text[key];
+  const long = own(`session_note_day${s.day}`) ?? text.session_note;
+  const short = s.mesocycle === 'TAPER' ? undefined : own(`short_day${s.day}`);
+  return { ...(short ? { short } : {}), ...(long ? { long } : {}) };
 }
 
 /** The last time a slot was logged before a date; for barbell lifts, optionally at the same week type. */

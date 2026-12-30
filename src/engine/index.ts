@@ -9,7 +9,7 @@
  * are the surface; bindConfig(config) gives the two-argument forms.
  * The per-slot functions below are what they compose.
  */
-export { prescribe, defaultDay, isLadderDay, mainLiftDate, templateFor } from './session';
+export { alternateOn, prescribe, defaultDay, isLadderDay, mainLiftDate, templateFor } from './session';
 export { update, bindConfig } from './update';
 export { roundLoad } from './rounding';
 export { daysBetween, mesocycleOn, programmeWeek } from './calendar';
